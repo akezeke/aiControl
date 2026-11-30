@@ -4,7 +4,7 @@ import { WebSocketServer } from 'ws';
 import { connectCodexSocket } from '../../server/codex.mjs';
 
 // Real HTTP upgrade + masked WebSocket frames, on in-memory streams instead of a host socket.
-export function mockCodexServer({ status = 'active', question = true, items, rateLimits = { rateLimits: { limitId: 'codex', primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1900000000 }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1900500000 } } } } = {}) {
+export function mockCodexServer({ status = 'active', question = true, items, lastTurn = null, rateLimits = { rateLimits: { limitId: 'codex', primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1900000000 }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1900500000 } } } } = {}) {
   const fixture = { messages: [], handshakes: 0, queue: [], turns: [], steers: [], startedThreads: [], settings: { approvalPolicy: 'on-request', approvalsReviewer: 'user', sandbox: { type: 'workspaceWrite', writableRoots: [], networkAccess: false }, reasoningEffort: 'medium' }, rateLimits, currentTurnId: status === 'active' ? 'original' : null };
   const pairs = [], servers = [];
   const thread = { id: 'live-thread', cwd: '/work/project', name: 'Protocol fixture', status: { type: status, activeFlags: [] }, updatedAt: Date.now() / 1000, model: 'test-model' };
@@ -49,7 +49,7 @@ export function mockCodexServer({ status = 'active', question = true, items, rat
             if (message.method === 'thread/resume' && question) send({ id: 97, method: 'item/tool/requestUserInput', params: { threadId: thread.id, questions: [{ id: 'choice', question: 'Continue?', isOther: false, options: [{ label: 'Yes' }] }] } });
           }
           if (message.method === 'thread/queue/list') send({ id: message.id, result: { data: fixture.queue, nextCursor: null } });
-          if (message.method === 'thread/turns/list') send({ id: message.id, result: { data: fixture.currentTurnId ? [{ id: fixture.currentTurnId, status: 'inProgress', items: [] }] : [], nextCursor: null } });
+          if (message.method === 'thread/turns/list') send({ id: message.id, result: { data: fixture.currentTurnId ? [{ id: fixture.currentTurnId, status: 'inProgress', items: [] }] : lastTurn ? [lastTurn] : [], nextCursor: null } });
           if (message.method === 'turn/steer') {
             fixture.beforeSteer?.();
             if (!fixture.currentTurnId) { send({ id: message.id, error: { code: -32600, message: 'no active turn to steer' } }); return; }

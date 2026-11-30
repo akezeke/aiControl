@@ -237,6 +237,8 @@ export class CodexAdapter {
   // one WebSocket message. Stops after `limit` text messages or 20 pages per 20 messages.
   async readMessages(threadId, limit = messageLimit) {
     const connection = this.connection, messages = []; let cursor, more = false;
+    // A failed turn (out of credits, say) keeps its error on the turn, not as an item, so the live error notice would vanish on the next read.
+    const lastTurn = this.rpc('thread/turns/list', { threadId, limit: 1, sortDirection: 'desc', itemsView: 'notLoaded' }, { closeOnTimeout: false }).then(page => page.data?.[0], () => null);
     for (let pageNumber = 0, texts = 0; pageNumber < limit && texts < limit; pageNumber++) {
       const page = await this.rpc('thread/items/list', { threadId, limit: 10, sortDirection: 'desc', ...(cursor ? { cursor } : {}) });
       if (this.connection !== connection) return null;
@@ -246,7 +248,10 @@ export class CodexAdapter {
       }
       cursor = page.nextCursor; more = !!cursor; if (!cursor) break;
     }
-    const all = messages.reverse(), recent = recentMessages(all, limit);
+    const turn = await lastTurn, all = messages.reverse();
+    if (this.connection !== connection) return null;
+    if (turn?.status === 'failed' && turn.error?.message) all.push({ id: `turn-error:${turn.id}`, role: 'notice', text: turn.error.message.slice(0, 300), truncated: false, timestamp: turn.completedAt * 1000 || Date.now(), error: true });
+    const recent = recentMessages(all, limit);
     return { messages: recent, more: more || recent.length < all.length };
   }
   async refreshMessages(threadId) {
@@ -256,6 +261,7 @@ export class CodexAdapter {
       const result = await this.readMessages(threadId);
       if (!result) return;
       session.messages = result.messages; session.historyMore = result.more; session.messagesState = result.messages.length ? 'ready' : 'empty';
+      const failed = result.messages.at(-1); if (failed?.id.startsWith('turn-error:')) session.detail = failed.text;
     } catch { session.messagesState = session.messages.length ? 'stale' : 'unavailable'; }
   }
   async history(threadId, limit) {

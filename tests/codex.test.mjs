@@ -477,6 +477,16 @@ test('a new Codex thread takes its first message before it can be joined, then j
   assert.equal(adapter.list()[0].control, true);
 });
 
+test('a failed turn, such as running out of credits, keeps its error in the chat and the session detail across refreshes', async t => {
+  const text = 'Your workspace is out of credits. Ask your workspace owner to refill in order to continue.';
+  const { adapter } = await connected(t, { status: 'systemError', lastTurn: { id: 'failed-turn', status: 'failed', items: [], completedAt: 1795993172, error: { message: text, codexErrorInfo: 'usageLimitExceeded' } } });
+  await adapter.refresh();
+  const session = adapter.list()[0];
+  assert.equal(session.status, 'error');
+  assert.equal(session.detail, text);
+  assert.deepEqual(session.messages.at(-1), { id: 'turn-error:failed-turn', role: 'notice', text, truncated: false, timestamp: 1795993172000, error: true });
+});
+
 test('a thread compacting its context shows that until the compaction item completes', async t => {
   const { adapter } = await connected(t, {});
   const emit = (method, item) => adapter.socket.emit('message', Buffer.from(JSON.stringify({ method, params: { threadId: 'live-thread', turnId: 't', item } })));
