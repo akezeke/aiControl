@@ -626,6 +626,16 @@ body:has(.theme-picker[open]) { overflow: hidden; }
 .tool-run > summary > .tool-call { min-width: 0; }
 .tool-run[open] > summary > .tool-call { display: none; }
 .tool-run > .recent-message.tool { margin: 0; border-left: 0; padding-left: 0; }
+.earlier-polls { margin: 3px 0; color: var(--text-3); font-size: 12px; }
+.earlier-polls > summary { cursor: pointer; }
+.earlier-polls > .recent-message.tool { margin: 0; }
+.recent-message.tool > summary { display: block; cursor: pointer; }
+.recent-message.tool > summary::-webkit-details-marker { display: none; }
+.recent-message.tool[open] > summary .tool-call { white-space: normal; overflow-wrap: anywhere; }
+.recent-message.tool[open] > summary .tool-call::before { content: '⌄'; }
+.tool-input { min-width: 0; margin: 3px 0 8px 14px; color: var(--text-2); font-size: 12px; }
+.tool-input > strong { display: block; color: var(--text-3); }
+.tool-input pre { max-width: 100%; margin: 2px 0 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
 .tool-run-failed { white-space: nowrap; }
 .tool-run-failed, .recent-message.tool.failed .tool-call, .recent-message.tool.failed .tool-call::before { color: var(--danger); }
 :root .history-content > .recent-message.notice.error { color: var(--danger); }

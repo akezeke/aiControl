@@ -14,3 +14,19 @@ export function placeShots(items, images, documents = []) {
   }
   return [...out, ...items.slice(next)];
 }
+
+export function historyEntries(messages, images, documents) {
+  const entries = [];
+  let calls = [];
+  function flush() {
+    if (calls.length >= 3 || (calls.length === 2 && calls.some(call => call.poll))) entries.push(calls);
+    else entries.push(...calls);
+    calls = [];
+  }
+  for (const item of placeShots(messages, images, documents)) {
+    if (item.tool) calls.push(item);
+    else { flush(); entries.push(item); }
+  }
+  flush();
+  return entries;
+}

@@ -1,5 +1,5 @@
 import { basename } from 'node:path';
-import { recentMessages, planSteps, messageLimit } from './messages.mjs';
+import { recentMessages, planSteps, messageLimit, withToolInput } from './messages.mjs';
 
 const number = value => Number.isFinite(value) && value >= 0 ? value : 0;
 export const tokenUsage = tokens => ({ input: number(tokens?.input), output: number(tokens?.output), reasoning: number(tokens?.reasoning), cacheRead: number(tokens?.cache?.read), cacheWrite: number(tokens?.cache?.write) });
@@ -66,9 +66,9 @@ export function openCodeMessages(rows, limit = messageLimit) {
         const label = input.description || part.state?.title || (typeof detail === 'string' ? detail : '');
         const editPath = input.filePath || input.path;
         const edited = part.state?.status === 'completed' && ['edit', 'write', 'multiedit'].includes(part.tool) && typeof editPath === 'string' && editPath.length <= 4096 && !editPath.includes('\0');
-        messages.push({ ...base, tool: true, text: [part.tool, String(label).replace(/\s+/g, ' ').slice(0, 200)].filter(Boolean).join(' · '),
+        messages.push(withToolInput({ ...base, tool: true, text: [part.tool, String(label).replace(/\s+/g, ' ').slice(0, 200)].filter(Boolean).join(' · '),
           ...(typeof detail === 'string' && detail ? { detail: detail.slice(0, 2000) } : {}), ...(part.state?.status === 'error' ? { failed: true } : {}),
-          ...(edited ? { editPaths: [editPath], timestamp: part.state?.time?.end || base.timestamp } : {}) });
+          ...(edited ? { editPaths: [editPath], timestamp: part.state?.time?.end || base.timestamp } : {}) }, part.state?.input));
       } else if (part.type === 'file') {
         messages.push({ ...base, text: `[${part.mime?.startsWith('image/') ? 'image' : 'file'}] ${part.filename || ''}`.trim() });
       } else if (part.type === 'compaction') messages.push({ ...base, role: 'notice', text: 'Context compacted' });

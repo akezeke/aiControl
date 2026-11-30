@@ -10,7 +10,7 @@ function events(object = {}) {
     emit: (name, event = {}) => listeners.get(name)?.(event),
   });
 }
-function pane(heights, clientHeight = 200) {
+function pane(heights, clientHeight = 200, loadOlder) {
   let position = 0;
   const viewport = events({
     messages: heights.map((height, id) => ({ id: String(id), height })), clientHeight,
@@ -30,10 +30,51 @@ function pane(heights, clientHeight = 200) {
     },
   });
   const latest = events({ hidden: false });
-  const flow = new HistoryScroll(viewport, latest);
+  const flow = new HistoryScroll(viewport, latest, loadOlder);
   flow.restore(flow.capture());
   return { viewport, latest, flow };
 }
+
+test('one wheel gesture pages once, even when the new tools fold into the same short row', () => {
+  let pages = 0;
+  const { viewport, flow } = pane([50, 45], 200, () => pages++);
+  viewport.emit('scroll'); flow.resized();
+  assert.equal(pages, 0);
+  for (const timeStamp of [0, 80, 160, 240]) {
+    viewport.emit('wheel', { deltaY: -6, timeStamp });
+    flow.restore(flow.capture()); viewport.emit('scroll');
+  }
+  assert.equal(pages, 1);
+  viewport.emit('wheel', { deltaY: -6, timeStamp: 1200 });
+  assert.equal(pages, 2);
+  flow.destroy();
+});
+
+test('one upward touch gesture can reach the loading zone during momentum', () => {
+  let pages = 0;
+  const { viewport, flow } = pane([200, 200, 200], 160, () => pages++);
+  const finger = y => ({ touches: [{ clientX: 20, clientY: y }] });
+  viewport.emit('touchstart', finger(40)); viewport.emit('touchmove', finger(80));
+  viewport.scrollTop = 260; viewport.emit('scroll'); viewport.emit('touchend', { touches: [] });
+  viewport.scrollTop = 45; viewport.emit('scroll');
+  assert.equal(pages, 1);
+  viewport.scrollTop = 0; viewport.emit('scroll'); flow.resized();
+  assert.equal(pages, 1);
+  viewport.emit('touchstart', finger(20)); viewport.emit('touchmove', finger(45));
+  assert.equal(pages, 2);
+  flow.destroy();
+});
+
+test('paging a nearly fitting chat keeps the top row in place inside the bottom tolerance', () => {
+  const { viewport, flow } = pane([100, 115], 200, () => { flow.following = false; });
+  viewport.emit('wheel', { deltaY: -20, timeStamp: 10 });
+  viewport.scrollTop = 0; viewport.emit('scroll');
+  const saved = flow.capture();
+  viewport.messages.unshift({ id: 'earlier', height: 300 });
+  flow.restore(saved);
+  assert.equal(viewport.scrollTop, 300);
+  flow.destroy();
+});
 
 test('history opens on the latest message and follows new messages', () => {
   const { viewport, latest, flow } = pane([200, 200, 200]);
@@ -124,6 +165,7 @@ test('a subagent keeps its pinned task first, with older pages between it and th
   const list = (...ids) => ids.map(id => ({ id })), ids = messages => messages.map(message => message.id).join(' ');
   assert.equal(ids(mergeHistory(list('task', 'a', 'b', 'c'), list('task', 'c', 'd'), true)), 'task a b c d');
   assert.equal(ids(mergeHistory(list('a', 'b', 'c'), list('task', 'c', 'd'), true)), 'task a b c d');
+  assert.equal(ids(mergeHistory(list('past', 'reply', 'task', 'b', 'c'), list('task', 'c', 'd'), true)), 'past reply task b c d');
 });
 
 test('a new width keeps a settled reader at their message', async () => {

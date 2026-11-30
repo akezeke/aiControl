@@ -24,7 +24,7 @@ import { applyTheme, savedTheme, hasSavedTheme, themes, bootSequence } from './t
 import { PanelNavigation } from './navigation.js';
 import { HistoryScroll, mergeHistory } from './history-scroll.js';
 import { populateOnOpen } from './lazy-details.js';
-import { placeShots } from './history-shots.js';
+import { historyEntries } from './history-shots.js';
 import { shotStrip, shotUrl, takeShotContainer, thumbUrl } from './shot-strip.js';
 import { ImagePanZoom } from './image-pan-zoom.js';
 import { imageWindowUrl } from './image-window.js';
@@ -1234,47 +1234,56 @@ function renderRecentMessages(session, savedPosition) {
   if (!region.historyScroll) {
     const viewport = el('div', 'history-viewport'); viewport.tabIndex = 0; viewport.setAttribute('role', 'region'); viewport.setAttribute('aria-label', 'Message history');
     viewport.append(el('div', 'history-content'));
-    viewport.addEventListener('scroll', () => loadOlder(session.id), { passive: true });
     const latest = button('Latest messages', 'history-latest quiet-button', null, 'down'); latest.hidden = true;
     region.replaceChildren(viewport, latest);
-    region.historyScroll = new HistoryScroll(viewport, latest);
+    region.historyScroll = new HistoryScroll(viewport, latest, () => loadOlder(session.id));
     delete region.dataset.signature;
   }
   const flow = region.historyScroll;
-  const live = session.messages || [], pinned = session.provider === 'claude' && !!session.parentId && live[0]?.role === 'user', start = live[pinned ? 1 : 0]?.id;
+  const live = session.messages || [], pinned = live[0]?.pinned || (session.provider === 'claude' && !!session.parentId && live[0]?.role === 'user'), start = live[pinned ? 1 : 0]?.id;
   // More came than the live window holds (the tab was hidden): a reader's pages are joined to it again, anyone at the end starts over.
   let extra = older.get(session.id); const gap = !!extra?.messages.length && !!start && !extra.messages.some(message => message.id === start);
   if (extra && flow.following && (gap || extra.messages.length > 1500)) { older.delete(session.id); extra = undefined; }
   // Kept as merged, so messages the live window drops stay while the panel is open.
-  if (extra) { extra.gap ||= gap; extra.messages = mergeHistory(extra.messages, live, pinned); }
+  if (extra) {
+    if (gap) extra.more = true;
+    extra.messages = mergeHistory(extra.messages, live, pinned);
+  }
   const messages = extra?.messages || live, images = sessionShots(session), documents = sessionDocs(session), moreAvailable = historyMore(session);
-  const signature = JSON.stringify([messages, images, documents, session.messagesState, moreAvailable, extra?.error, peerKey(peers(session))]);
+  const currentTool = currentToolId(session);
+  const signature = JSON.stringify([messages, images, documents, session.messagesState, moreAvailable, extra?.loading, extra?.error, currentTool, peerKey(peers(session))]);
   if (region.dataset.signature === signature) { if (savedPosition) flow.restore(savedPosition); return; }
   const saved = savedPosition || flow.capture();
   const content = region.querySelector('.history-content');
-  const existing = new Map([...content.querySelectorAll('[data-message-id]')].map(node => [node.dataset.messageId, node]));
+  const existing = new Map([...content.children].map(node => [node.dataset.messageId, node]));
+  const toolRows = new Map(Array.from(content.querySelectorAll('[data-tool-id]'), node => [node.dataset.toolId, node]));
+  // Either edge of a run can roll out of the window. Match overlapping calls to preserve an open group.
+  const previousRuns = new Map();
+  for (const node of content.children) for (const call of node.run || []) previousRuns.set(call.id, node);
   const shotContainers = new Set(content.querySelectorAll('.history-shots'));
   const children = [];
   region.dataset.signature = signature;
   if (moreAvailable && messages.length) {
     // No message id: it stays at the top as pages load, so it can't anchor the reader's place.
     const load = content.querySelector('.history-older') || el('button', 'quiet-button history-older'); load.type = 'button';
-    load.disabled = !extra?.error; load.textContent = extra?.error ? 'Retry' : 'Loading…'; load.title = extra?.error || '';
-    load.onclick = () => { delete extra.error; renderPanel(); }; children.push(load);
+    load.disabled = !!extra?.loading; load.textContent = extra?.loading ? 'Loading…' : extra?.error ? 'Retry' : 'Load earlier'; load.title = extra?.error || '';
+    load.onclick = () => loadOlder(session.id, true); children.push(load);
   }
   if (!messages.length) children.push(el('p', 'muted history-empty', session.messagesState === 'loading' ? 'Loading recent messages…' : session.messagesState === 'empty' ? 'No recent text messages.' : 'Recent messages are not available for this session yet.'));
   if (session.messagesState === 'stale') children.push(el('p', 'muted', 'Showing the last messages received.'));
-  // A main session folds three or more tool calls in a row into one line; a subagent shows each.
-  const entries = [];
-  for (const message of messages) {
-    const run = entries.at(-1);
-    if (message.tool && Array.isArray(run) && run[0].tool) run.push(message); else entries.push(message.tool ? [message] : message);
-  }
-  for (const entry of placeShots(entries.flatMap(item => Array.isArray(item) && (item.length < 3 || session.parentId) ? item : [item]), images, documents.filter(document => document.written))) {
+  // Place screenshots and documents first so an attachment still separates the calls on either side.
+  for (const entry of historyEntries(messages, images, documents.filter(document => document.written))) {
     const id = entry.docs ? `docs:${entry.docs[0].id}` : entry.shots ? `shots:${entry.shots[0].id}` : Array.isArray(entry) ? `run:${entry[0].id}` : entry.id;
-    const previous = entry.shots ? takeShotContainer(shotContainers, entry.shots, undefined, existing.get(id)) : existing.get(id), entrySignature = entryKey(entry, session);
+    const run = Array.isArray(entry), previous = run ? previousRuns.get(entry.find(call => previousRuns.has(call.id))?.id)
+      : entry.shots ? takeShotContainer(shotContainers, entry.shots, undefined, existing.get(id)) : existing.get(id) || toolRows.get(id);
+    if (run && previous) {
+      for (const call of previous.run) previousRuns.delete(call.id);
+      const anchor = saved.anchors?.find(anchor => anchor.id === previous.dataset.messageId);
+      if (anchor) anchor.id = id;
+    }
+    const entrySignature = entryKey(entry, session);
     if (previous?.dataset.signature === entrySignature) { children.push(previous); continue; }
-    const node = entry.docs ? docStrip(session, entry.docs) : entry.shots ? shotStrip(session.id, entry, previous, showShot) : Array.isArray(entry) ? toolRun(entry, !!previous?.open) : messageNode(entry, session, previous);
+    const node = entry.docs ? docStrip(session, entry.docs) : entry.shots ? shotStrip(session.id, entry, previous, showShot) : run ? toolRun(entry, previous, session.id, currentTool, toolRows) : messageNode(entry, session, previous);
     node.dataset.messageId = id; node.dataset.signature = entrySignature; children.push(node);
   }
   // Keep unchanged messages mounted so expanded text and keyboard focus survive polling.
@@ -1282,7 +1291,6 @@ function renderRecentMessages(session, savedPosition) {
   children.forEach((node, index) => { if (content.children[index] !== node) content.insertBefore(node, content.children[index] || null); });
   linkDocuments(content, documents, session.cwd, doc => showDocument(session, doc.id));
   flow.restore(saved);
-  loadOlder(session.id);
 }
 // The live feed (feed.js) in the panel, beside the list or scene: who's busy or waiting along the top, then every
 // session's latest work on one timeline that follows the newest. A session's name opens it; Back returns here.
@@ -1409,7 +1417,7 @@ function feedGroup({ session, key, entries, at }, node) {
     const id = entry.shots ? `shots:${entry.shots[0].id}` : Array.isArray(entry) ? `run:${entry[0].id}` : entry.id;
     const previous = entry.shots ? takeShotContainer(shotContainers, entry.shots, undefined, existing.get(id)) : existing.get(id), signature = entryKey(entry, session);
     if (previous?.dataset.signature === signature) { children.push(previous); continue; }
-    const child = entry.shots ? shotStrip(session.id, entry, previous, showShot) : Array.isArray(entry) ? entry.length > 1 ? toolRun(entry, !!previous?.open) : toolLine(entry[0]) : messageNode(entry, session, previous);
+    const child = entry.shots ? shotStrip(session.id, entry, previous, showShot) : Array.isArray(entry) ? entry.length > 1 ? toolRun(entry, previous, session.id, currentToolId(session)) : toolLine(entry[0], session.id, previous) : messageNode(entry, session, previous);
     child.dataset.entryId = id; child.dataset.signature = signature; children.push(child);
   }
   for (const child of [...box.children]) if (!children.includes(child)) child.remove();
@@ -1440,7 +1448,16 @@ function linkDocuments(root, documents, cwd, open) {
 // The other sessions a message can name (session-links.js). A name or title that changes redraws the messages it is in.
 const peers = session => state.snapshot.sessions.filter(other => other.peerNames && !other.parentId && other.id !== session?.id);
 const peerKey = sessions => sessions.map(other => [other.id, other.title, other.peerNames]);
-const entryKey = (entry, session) => JSON.stringify(entry) + (typeof entry.text === 'string' && !entry.tool ? JSON.stringify(peerKey([...sessionNames(entry.text, peers(session)).values()].filter(Boolean))) : '');
+function currentToolId(session) {
+  const last = session.messages?.at(-1);
+  return session.status === 'working' && last?.tool && !last.pollDone ? last.id : null;
+}
+function entryKey(entry, session) {
+  const key = JSON.stringify(entry);
+  if (Array.isArray(entry)) return entry.at(-1).id === currentToolId(session) ? key + ' current' : key;
+  if (typeof entry.text === 'string' && !entry.tool) return key + JSON.stringify(peerKey([...sessionNames(entry.text, peers(session)).values()].filter(Boolean)));
+  return key;
+}
 // After a session's name in rendered text, a button with its title opens it: once per paragraph, and outside code, which is copied as it reads.
 function linkSessions(root, message, session) {
   const names = sessionNames(message.text, peers(session)); if (!names.size) return;
@@ -1528,41 +1545,90 @@ function showShot(id, imageId, images = shots.get(id)?.items || [], closed) {
   dialog.onclose = () => { panZoom.destroy(); dialog.remove(); closed?.(); };
   app.append(dialog); show(); dialog.showModal();
 }
-const historyMore = session => older.get(session.id)?.more ?? (session.historyMore || (session.messages || []).filter(m => !m.tool).length >= 40);
-// A screen short of the top, the next page loads, so it's there before the reader is.
-async function loadOlder(id) {
+const historyMore = session => older.get(session.id)?.more ?? session.historyMore ?? (session.messages || []).filter(m => !m.tool).length >= 40;
+async function loadOlder(id, retry = false) {
   const session = state.snapshot?.sessions.find(s => s.id === id), viewport = document.querySelector('#recent-messages .history-viewport'), known = older.get(id);
-  if (state.selected !== id || !session || !historyMore(session) || known?.loading || known?.error || !viewport?.clientHeight || (!known?.gap && viewport.scrollTop > viewport.clientHeight)) return;
+  if (state.selected !== id || !session || !historyMore(session) || known?.loading || (known?.error && !retry) || !viewport?.clientHeight) return;
   const entry = known || { limit: 40, messages: session.messages || [], more: true }; older.set(id, entry);
   const limit = Math.min(1000, Math.max(entry.limit, entry.messages.filter(m => !m.tool).length) + 40);
   entry.loading = true;
+  delete entry.error;
+  viewport.parentElement.historyScroll.following = false;
+  renderRecentMessages(session);
   try {
     const { messages, more } = await api(`sessions/${encodeURIComponent(id)}/history?limit=${limit}`);
     const whole = messages.some(message => message.id === entry.messages[0]?.id);
-    entry.gap &&= !whole && !entry.messages.some(message => message.id === messages[0]?.id);
     Object.assign(entry, { limit, messages: whole ? messages : mergeHistory(entry.messages, messages), more: !!more && limit < 1000 });
     // Codex discovers images as history pages load, even when the session itself has not changed.
     const images = shots.get(id); if (images) { images.changed = null; images.fetched = 0; }
   }
   catch (error) { entry.error = error.message; }
   entry.loading = false;
-  if (state.selected === id && state.snapshot && older.get(id) === entry) { renderPanel(); loadOlder(id); }
+  if (state.selected === id && state.snapshot && older.get(id) === entry) renderPanel();
 }
-function toolLine(message) {
-  const article = el('article', `recent-message tool${message.failed ? ' failed' : ''}`);
+function toolLine(message, sessionId, previous) {
+  const signature = JSON.stringify(message);
+  if (previous?.toolSignature === signature) return previous;
+  const details = el('details', `recent-message tool${message.failed ? ' failed' : ''}`), summary = el('summary');
+  details.toolSignature = signature; details.dataset.toolId = message.id; details.open = !!previous?.open;
   const line = el('code', 'tool-call', message.text); line.title = [message.detail, message.failed && 'Failed', message.timestamp && new Date(message.timestamp).toLocaleString()].filter(Boolean).join('\n');
-  article.append(line); return article;
+  summary.append(line); details.append(summary);
+  populateOnOpen(details, () => {
+    const body = el('div', 'tool-input');
+    const load = async () => {
+      body.textContent = 'Loading…';
+      try {
+        const { input } = await api(`sessions/${encodeURIComponent(sessionId)}/tool?id=${encodeURIComponent(message.id)}&limit=${older.get(sessionId)?.limit || 40}`);
+        body.replaceChildren();
+        if (input && typeof input === 'object' && !Array.isArray(input)) {
+          for (const [key, value] of Object.entries(input)) body.append(el('strong', '', key), el('pre', '', typeof value === 'string' ? value : JSON.stringify(value, null, 2)));
+          if (!body.childNodes.length) body.textContent = 'No arguments';
+        } else if (input == null) body.textContent = 'No recorded arguments';
+        else body.append(el('pre', '', typeof input === 'string' ? input : JSON.stringify(input, null, 2)));
+      } catch (error) {
+        const retry = el('button', 'quiet-button', 'Retry'); retry.type = 'button'; retry.onclick = load;
+        body.replaceChildren(el('span', '', error.message), retry);
+      }
+    };
+    if (message.hasInput) load(); else body.append(el('pre', '', message.detail || message.text));
+    return [body];
+  });
+  return details;
 }
-function toolRun(run, open) {
-  const details = el('details', 'tool-run'); details.open = open;
+function toolRun(run, previous, sessionId, currentTool, mountedRows) {
+  const previousRows = new Map();
+  if (mountedRows) {
+    for (const call of run) if (mountedRows.has(call.id)) previousRows.set(call.id, mountedRows.get(call.id));
+  } else {
+    for (const node of previous?.querySelectorAll('[data-tool-id]') || []) previousRows.set(node.dataset.toolId, node);
+  }
+  const reading = call => {
+    const row = previousRows.get(call.id);
+    return row?.open && !row.parentElement?.closest('details:not([open])');
+  };
+  const details = el('details', 'tool-run'); details.open = !!previous?.open || run.some(reading); details.run = run;
+  const earlierPoll = call => call.poll && !call.failed && call.id !== currentTool;
+  const pollsOpen = !!previous?.querySelector('.earlier-polls[open]') || run.some(call => earlierPoll(call) && reading(call));
+  const preview = run.findLast(call => !earlierPoll(call)) || run.at(-1);
   const failed = run.filter(message => message.failed).length;
   const summary = el('summary'); summary.append(el('strong', '', `${run.length} tool calls`)); if (failed) summary.append(el('span', 'tool-run-failed', `${failed} failed`));
-  summary.append(el('code', 'tool-call', run.at(-1).text)); details.append(summary);
-  populateOnOpen(details, () => run.map(toolLine));
+  const label = el('code', 'tool-call', preview.text); label.title = preview.text;
+  summary.append(label); details.append(summary);
+  populateOnOpen(details, () => {
+    const row = call => { const node = toolLine(call, sessionId, previousRows.get(call.id)); node.dataset.messageId = call.id; return node; };
+    const rows = run.filter(call => !earlierPoll(call)).map(row), polls = run.filter(earlierPoll);
+    if (polls.length) {
+      const history = el('details', 'earlier-polls'); history.open = pollsOpen;
+      history.append(el('summary', '', `${polls.length} earlier poll${polls.length === 1 ? '' : 's'}`));
+      populateOnOpen(history, () => polls.map(row));
+      rows.push(history);
+    }
+    return rows;
+  });
   return details;
 }
 function messageNode(message, session, previous) {
-  if (message.tool) return toolLine(message);
+  if (message.tool) return toolLine(message, session.id, previous);
   const article = el('article', `recent-message ${message.role}${message.error ? ' error' : ''}`);
   if (message.role === 'notice') { const line = el('span', '', message.text); line.title = message.timestamp ? new Date(message.timestamp).toLocaleString() : ''; article.append(line); linkSessions(article, message, session); return article; }
   // A subagent's "user" turn is the task its parent gave it.

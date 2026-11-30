@@ -198,16 +198,23 @@ export function createHandler({ auth, store, snapshot, origin, vite, messages, s
         try { id = decodeURIComponent(documentRoute[1]); documentId = documentRoute[2] && decodeURIComponent(documentRoute[2]); } catch { throw fail('Invalid session ID.'); }
         json(res, 200, await (documentId ? messages.document(id, documentId) : messages.documents(id))); return;
       }
-      const sessionRoute = /^\/api\/sessions\/([^/]+)\/(messages|interrupt|fire|clear|model|models|effort|approvalsReviewer|history|queue\/([^/]+)\/cancel)$/.exec(path);
-      if (sessionRoute && req.method === (['history', 'models'].includes(sessionRoute[2]) ? 'GET' : 'POST')) {
+      const sessionRoute = /^\/api\/sessions\/([^/]+)\/(messages|interrupt|fire|clear|model|models|effort|approvalsReviewer|history|tool|queue\/([^/]+)\/cancel)$/.exec(path);
+      if (sessionRoute && req.method === (['history', 'tool', 'models'].includes(sessionRoute[2]) ? 'GET' : 'POST')) {
         if (!messages) throw fail('Messaging is not available.', 503);
         let id, queuedId;
         try { id = decodeURIComponent(sessionRoute[1]); queuedId = sessionRoute[3] && decodeURIComponent(sessionRoute[3]); } catch { throw fail('Invalid session ID.'); }
         const action = sessionRoute[2];
         if (action === 'models') { if (!messages.models) throw fail('Model selection is unavailable.', 503); json(res, 200, { models: await messages.models(id) }, req); return; }
-        if (action === 'history') {
+        if (action === 'history' || action === 'tool') {
           // Reading older messages is not activity; the 3-second poll isn't either.
-          const limit = Math.min(1000, Math.max(20, Number(new URL(req.url, origins[0]).searchParams.get('limit')) || 40));
+          const query = new URL(req.url, origins[0]).searchParams;
+          const limit = Math.min(1000, Math.max(20, Math.floor(Number(query.get('limit'))) || 40));
+          if (action === 'tool') {
+            const call = query.get('id');
+            if (!call || call.length > 512) throw fail('Invalid tool call ID.', 400);
+            if (!messages.tool) throw fail('Tool input unavailable.', 404);
+            json(res, 200, await messages.tool(id, call, limit), req); return;
+          }
           json(res, 200, await messages.history(id, limit), req); return;
         }
         const result = action === 'messages' ? await messages.send(id, await body(req, uploadBodyLimit)) : action === 'interrupt' ? await messages.interrupt(id) : action === 'clear' ? await messages.clear(id) : queuedId ? await messages.cancel(id, queuedId) : await messages[action](id, await body(req));

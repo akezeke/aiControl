@@ -235,6 +235,56 @@ test('workflow workers show their task without the harness preface, and tool cal
   assert.equal(messages.at(-1).detail, '/home/u/repo/src/roof.ts');
 });
 
+test('a Claude Poll identifies dispatched REPL work and falls back to session events when its target is unknown', () => {
+  const call = (name, id, input) => row(id, 'assistant', [{ type: 'tool_use', id, name, input }]);
+  const result = (id, value) => row(id + '-result', 'user', [{ type: 'tool_result', tool_use_id: id, content: 'private output' }], { toolUseResult: value });
+  const messages = claudeMessages([
+    call('REPL', 'a', { code: 'await buildPreview()', description: 'Build the preview' }),
+    result('a', { evalId: 42, asyncDispatched: true }),
+    call('Read', 'other', { file_path: '/project/config.json' }),
+    call('Poll', 'b', {}), result('b', { remainingWakeCount: 0 }),
+    call('REPL', 'c', { code: 'await checkImages()' }),
+    result('c', { evalId: 43, asyncDispatched: false }),
+    call('Poll', 'd', {}),
+  ], sessionId);
+  assert.match(messages[2].text, /Poll.*#42.*Build the preview/);
+  assert.equal(messages[2].pollDone, true);
+  assert.equal(messages[4].pollDone, undefined);
+  assert.match(messages[3].text, /checkImages/);
+  assert.equal(messages[4].text, 'Poll · Session events');
+  assert.doesNotMatch(JSON.stringify(messages), /private output/);
+});
+
+test('expanding a tool returns its complete recorded arguments without adding them to snapshots', async () => {
+  const { readToolInput } = await import('../server/messages.mjs');
+  const { openCodeMessages } = await import('../server/opencode-data.mjs');
+  const command = 'echo start\n' + 'long argument '.repeat(600) + '\necho finish';
+  const input = { command, description: 'Run checks', timeout: 9000 };
+  const [claude] = claudeMessages([row('call', 'assistant', [{ id: 'tool', type: 'tool_use', name: 'Bash', input }])], sessionId);
+  const [opencode] = openCodeMessages([{ info: { role: 'assistant' }, parts: [{ id: 'open', type: 'tool', tool: 'bash', state: { input, output: 'private output' } }] }]);
+  const codex = codexMessage({ type: 'dynamicToolCall', id: 'code', tool: 'exec', arguments: input, contentItems: ['private output'] });
+  for (const tool of [claude, opencode, codex]) {
+    assert.doesNotMatch(JSON.stringify(tool), /echo finish|private output/);
+    assert.deepEqual(await readToolInput(tool.id, [tool]), { input });
+  }
+  const pages = [];
+  const result = await readToolInput(claude.id, [], async limit => {
+    pages.push(limit);
+    return { messages: limit >= 160 ? [claude] : [], more: limit < 160 };
+  }, 80);
+  assert.deepEqual(pages, [80, 160]);
+  assert.deepEqual(result, { input });
+});
+
+test('a main chat consisting of one prompt and tools retains the prompt when the tool window fills', () => {
+  const lines = [row('request', 'user', 'Build the preview'), ...Array.from({ length: 250 }, (_, i) =>
+    row('step' + i, 'assistant', [{ type: 'tool_use', id: 't' + i, name: 'Read', input: { path: 'file' + i } }]))];
+  const live = claudeMessages(lines, sessionId);
+  assert.equal(live[0].id, 'request');
+  assert.equal(live.at(-1).id, 'step249:t249');
+  assert.ok(live.length < lines.length);
+});
+
 test('Codex tool items, notices and failures become one-line entries', () => {
   const line = item => { const m = codexMessage({ item: { id: 'i', ...item } }); return m && [m.role, m.text, !!m.tool, !!m.failed]; };
   assert.deepEqual(line({ type: 'commandExecution', command: 'npm test', exitCode: 1, status: 'failed', aggregatedOutput: 'boom' }), ['assistant', 'Shell (exit 1) · npm test', true, true]);

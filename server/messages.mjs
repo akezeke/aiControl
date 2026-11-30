@@ -7,6 +7,24 @@ const agentMessageLimit = 30;
 const textLimit = 12_000;
 const historyCap = 150;
 const olderBytes = 256 * 1024 * 1024; // the furthest back older pages read
+// Only a request for one tool sends its inputs. Snapshots and search retain their compact summaries.
+const toolInputs = new WeakMap();
+export function withToolInput(message, input) {
+  message.hasInput = true;
+  toolInputs.set(message, { input: input ?? null });
+  return message;
+}
+export async function readToolInput(id, recent, history, limit = messageLimit) {
+  const lookup = messages => toolInputs.get(messages.find(message => message.id === id));
+  let result = lookup(recent);
+  while (!result) {
+    const page = await history(limit);
+    result = lookup(page.messages);
+    if (!page.more || limit >= 1000) break;
+    limit = Math.min(1000, limit * 2);
+  }
+  return result;
+}
 export function textContent(content) {
   if (typeof content === 'string') return content;
   return Array.isArray(content) ? content.filter(p => p.type === 'text' || p.type === 'input_text' || p.type === 'output_text').map(p => p.text || '').join('\n') : '';
@@ -17,9 +35,13 @@ function message(id, role, text, timestamp) {
 }
 // The last `limit` messages that aren't tool lines, with the tool lines and notices between them.
 export function recentMessages(list, limit = messageLimit) {
-  let start = list.length;
-  for (let count = 0; start > 0 && count < limit;) if (!list[--start].tool) count++;
-  return list.slice(Math.max(start, list.length - Math.max(historyCap, limit * 5)));
+  let start = list.length, count = 0;
+  while (start > 0 && count < limit) if (!list[--start].tool) count++;
+  const cut = Math.max(start, list.length - Math.max(historyCap, limit * 5));
+  if (cut > 0 && start === 0 && count === 1 && list[0].role === 'user') {
+    return [{ ...list[0], pinned: true }, ...list.slice(cut + 1)];
+  }
+  return list.slice(cut);
 }
 // One line per tool call: name · short label, the raw value in `detail`.
 function toolLine(id, name, value, timestamp, failed) {
@@ -40,14 +62,14 @@ export function codexMessage(entry) {
     case 'exitedReviewMode': return message(item.id, 'assistant', item.review || 'Review finished', time);
     case 'enteredReviewMode': return notice(item.id, 'Review started', time);
     case 'contextCompaction': return notice(item.id, 'Context compacted', time);
-    case 'commandExecution': return toolLine(item.id, item.exitCode ? `Shell (exit ${item.exitCode})` : 'Shell', unwrapShell(item.command), time, failed);
-    case 'fileChange': return { ...toolLine(item.id, 'Edit', (item.changes ?? []).map(change => shortPath(change.path || '')).join(', '), time, failed), ...(!failed && item.status === 'completed' ? { editPaths: (item.changes ?? []).map(change => change.path).filter(path => typeof path === 'string' && path.length <= 4096 && !path.includes('\0')).slice(0, 200) } : {}) };
-    case 'mcpToolCall': return toolLine(item.id, [item.server, item.tool].filter(Boolean).join('/') || 'MCP tool', '', time, failed);
-    case 'dynamicToolCall': return toolLine(item.id, item.tool || 'Tool', '', time, failed);
-    case 'collabAgentToolCall': return toolLine(item.id, 'Agent', item.prompt, time, failed);
-    case 'webSearch': return toolLine(item.id, 'Search', item.query, time, failed);
-    case 'imageView': return toolLine(item.id, 'View image', shortPath(item.path || ''), time, failed);
-    case 'imageGeneration': return toolLine(item.id, 'Generate image', item.revisedPrompt, time, failed);
+    case 'commandExecution': return withToolInput(toolLine(item.id, item.exitCode ? `Shell (exit ${item.exitCode})` : 'Shell', unwrapShell(item.command), time, failed), { command: item.command, cwd: item.cwd });
+    case 'fileChange': return withToolInput({ ...toolLine(item.id, 'Edit', (item.changes ?? []).map(change => shortPath(change.path || '')).join(', '), time, failed), ...(!failed && item.status === 'completed' ? { editPaths: (item.changes ?? []).map(change => change.path).filter(path => typeof path === 'string' && path.length <= 4096 && !path.includes('\0')).slice(0, 200) } : {}) }, { changes: item.changes });
+    case 'mcpToolCall': return withToolInput(toolLine(item.id, [item.server, item.tool].filter(Boolean).join('/') || 'MCP tool', '', time, failed), item.arguments);
+    case 'dynamicToolCall': return withToolInput(toolLine(item.id, item.tool || 'Tool', '', time, failed), item.arguments);
+    case 'collabAgentToolCall': return withToolInput(toolLine(item.id, 'Agent', item.prompt, time, failed), { tool: item.tool, prompt: item.prompt, receiverThreadIds: item.receiverThreadIds, model: item.model, reasoningEffort: item.reasoningEffort });
+    case 'webSearch': return withToolInput(toolLine(item.id, 'Search', item.query, time, failed), { query: item.query, action: item.action });
+    case 'imageView': return withToolInput(toolLine(item.id, 'View image', shortPath(item.path || ''), time, failed), { path: item.path });
+    case 'imageGeneration': return withToolInput(toolLine(item.id, 'Generate image', item.revisedPrompt, time, failed), { prompt: item.revisedPrompt });
     default: return null;
   }
 }
@@ -55,11 +77,17 @@ export function codexMessage(entry) {
 export const planSteps = steps => Array.isArray(steps) ? steps.slice(0, 50).map(s => ({ step: String(s.step ?? s.content ?? '').slice(0, 300), status: s.status === 'completed' ? 'done' : /^in_?progress$/i.test(s.status) ? 'active' : 'pending' })) : null;
 // Prefer the call's own description ("Type-check after the route change") and short paths.
 const shortPath = path => path.split('/').filter(Boolean).slice(-2).join('/');
-function toolMessage(row, block) {
+function toolMessage(row, block, pendingEvals) {
   const input = block.input ?? {}, string = value => typeof value === 'string' && value.trim() ? value : undefined;
   if (block.name === 'SubagentHandback' && string(input.message)) return message(`${row.uuid}:${block.id}`, 'assistant', input.message, Date.parse(row.timestamp));
+  if (block.name === 'Poll') {
+    const targets = [...pendingEvals.values()];
+    const label = string(input.description) || (targets.length ? targets.join(', ') : 'Session events');
+    return { ...toolLine(`${row.uuid}:${block.id}`, 'Poll', label, Date.parse(row.timestamp)), poll: true };
+  }
   const path = string(input.file_path) || string(input.path);
-  const raw = string(input.command) || path || string(input.pattern) || string(input.url) || string(input.query) || string(input.prompt) || '';
+  const code = block.name === 'REPL' && string(input.code)?.trim().split('\n', 1)[0];
+  const raw = string(input.command) || path || string(input.pattern) || string(input.url) || string(input.query) || string(input.prompt) || code || '';
   const label = string(input.description) || (path ? shortPath(path) : raw);
   return { ...toolLine(`${row.uuid}:${block.id}`, block.name, label, Date.parse(row.timestamp)), ...(raw && raw !== label ? { detail: raw.slice(0, 2000) } : {}) };
 }
@@ -86,9 +114,9 @@ function claudeUserRow(row, text) {
 }
 // Harness lines worth a notice; turn timings, hook summaries and local command output are not.
 const systemNotices = new Set(['informational', 'away_summary', 'scheduled_task_fire', 'agents_killed', 'model_refusal_fallback']);
-// Tool calls become one-line entries; the client folds runs of them in a main session.
+// Tool calls become one-line entries; the client folds consecutive calls.
 export function claudeMessages(lines, sessionId, visibleIds = new Set(), { agent = false, all = false } = {}) {
-  const messages = new Map(), tools = new Map(), editPaths = new Map();
+  const messages = new Map(), tools = new Map(), editPaths = new Map(), pendingEvals = new Map();
   for (const line of lines) {
     try {
       let row = JSON.parse(line);
@@ -106,9 +134,14 @@ export function claudeMessages(lines, sessionId, visibleIds = new Set(), { agent
       // Edits become evidence only after a successful result, never from pending
       // calls, descriptive labels or shell commands that might mention a path.
       for (const block of blocks) if (block.type === 'tool_result' && tools.has(block.tool_use_id)) {
-        const tool = tools.get(block.tool_use_id);
+        const { tool, name } = tools.get(block.tool_use_id);
+        if (tool.poll) tool.pollDone = true;
         if (block.is_error) { tool.failed = true; delete tool.editPaths; }
         else if (editPaths.has(block.tool_use_id)) { tool.editPaths = editPaths.get(block.tool_use_id); tool.timestamp = time || tool.timestamp; }
+        const result = row.toolUseResult;
+        if (name === 'REPL' && !block.is_error && result?.asyncDispatched && Number.isSafeInteger(result.evalId)) {
+          pendingEvals.set(result.evalId, tool.text.replace(/^REPL/, `REPL #${result.evalId}`));
+        }
       }
       const content = textContent(row.message?.content), images = blocks.filter(block => block.type === 'image').length;
       if (row.isApiErrorMessage) { const value = notice(row.uuid, content || 'API error', time, true); if (value) messages.set(value.id, value); continue; }
@@ -128,7 +161,11 @@ export function claudeMessages(lines, sessionId, visibleIds = new Set(), { agent
           if (value) messages.set(value.id, value);
         }
         if (block.type !== 'tool_use') continue;
-        const tool = toolMessage(row, block); messages.set(tool.id, tool); tools.set(block.id, tool);
+        const tool = toolMessage(row, block, pendingEvals);
+        if (tool.tool) withToolInput(tool, block.input);
+        messages.set(tool.id, tool); tools.set(block.id, { tool, name: block.name });
+        // Poll consumes session events. A later poll may be waiting for something else.
+        if (block.name === 'Poll') pendingEvals.clear();
         const path = block.input?.file_path || block.input?.path || block.input?.notebook_path;
         if (['Edit', 'Write', 'MultiEdit', 'NotebookEdit'].includes(block.name) && typeof path === 'string' && path.length <= 4096 && !path.includes('\0')) editPaths.set(block.id, [path]);
       }
@@ -272,7 +309,7 @@ export class TranscriptReader {
     const floor = Math.max(0, size - olderBytes); let start = size, lines = [], messages = [], trimmed = false;
     for (let bytes = 1024 * 1024; ; bytes *= 2) {
       const chunk = []; let first;
-      await readLines(handle, 0, start, bytes, (line, offset) => { first ??= offset; const text = line.toString('utf8'); chunk.push(text.length > 50_000 ? text.replace(/"[\w+/=]{2000,}"/g, '""') : text); });
+      await readLines(handle, 0, start, bytes, (line, offset) => { first ??= offset; const text = line.toString('utf8'); chunk.push(text.length > 50_000 && !text.includes('"tool_use"') ? text.replace(/"[\w+/=]{2000,}"/g, '""') : text); });
       // A record longer than the chunk: read it with a bigger one.
       if (first === undefined && bytes < start) continue;
       lines = chunk.concat(lines); start = first ?? 0;
@@ -312,7 +349,7 @@ export class TranscriptReader {
           if (size < stat.size) {
             const head = Buffer.alloc(Math.min(256 * 1024, stat.size - size));
             await handle.read(head, 0, head.length, 0);
-            const task = claudeMessages(head.toString('utf8').split('\n'), sessionId, new Set(), { agent: true }).find(item => item.role === 'user');
+            const task = claudeMessages(head.toString('utf8').split('\n'), sessionId, new Set(), { agent: true, all: true }).find(item => item.role === 'user');
             if (task && !messages.some(item => item.id === task.id)) messages = [task, ...messages.slice(1 - limit)];
           } else if (messages[0]?.role !== 'user') {
             const task = claudeMessages(lines, sessionId, new Set(), { agent: true, all: true }).find(item => item.role === 'user');

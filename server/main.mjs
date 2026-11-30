@@ -11,6 +11,7 @@ import { createServer as createViteServer } from 'vite';
 import { Auth } from './auth.mjs';
 import { Passkeys } from './passkeys.mjs';
 import { RequestStore, mergeSessions } from './requests.mjs';
+import { readToolInput } from './messages.mjs';
 import { CodexAdapter } from './codex.mjs';
 import { ClaudeAdapter } from './claude.mjs';
 import { OpenCodeAdapter } from './opencode.mjs';
@@ -120,6 +121,13 @@ export async function startServer({ host, hostname, tls = null }) {
     effort: (id, body) => setAgentSetting(id, 'effort', body?.effort),
     approvalsReviewer: (id, body) => codex.setApprovalsReviewer(messageTarget(id), body?.approvalsReviewer),
     history: (id, limit) => openCodeId(id) ? opencode.history(openCodeId(id), limit) : claudeId(id) ? claude.history(id, limit) : codex.history(messageTarget(id), limit),
+    tool: async (id, call, limit) => {
+      const session = currentSessions().find(session => session.id === id);
+      if (!session) throw fail('Session is no longer available.', 409);
+      const result = await readToolInput(call, session.messages || [], size => messages.history(id, size), limit);
+      if (!result) throw fail('Tool call is no longer available.', 404);
+      return result;
+    },
     images: (id, limit) => openCodeId(id) ? opencode.imageList(openCodeId(id), limit) : claudeId(id) ? claude.imageList(id, limit) : codex.imageList(messageTarget(id), limit),
     image: (id, imageId) => openCodeId(id) ? opencode.image(openCodeId(id), imageId) : claudeId(id) ? claude.image(id, imageId) : codex.image(messageTarget(id), imageId),
     documents: id => openCodeId(id) ? { documents: [] } : claudeId(id) ? claude.documentList(id) : codex.documentList(messageTarget(id)),

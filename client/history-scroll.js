@@ -1,17 +1,56 @@
 // Follow a chat only while the reader is at its end. Keep a visible message
 // anchored when a rolling history removes older entries above the viewport.
 export class HistoryScroll {
-  constructor(viewport, latestButton) {
+  constructor(viewport, latestButton, loadOlder) {
     this.viewport = viewport;
     this.latestButton = latestButton;
     this.following = true;
     this.lastTop = 0;
+    if (loadOlder) {
+      // Spend one request per gesture, even if prepending a collapsed run adds no height.
+      this.paging = new AbortController();
+      const listen = (type, fn) => viewport.addEventListener(type, fn, { passive: true, signal: this.paging.signal });
+      let armed = false, lastWheel = -Infinity, touch;
+      this.nearTop = () => {
+        if (!armed || !viewport.clientHeight || viewport.scrollTop > viewport.clientHeight) return;
+        armed = false;
+        loadOlder();
+      };
+      listen('wheel', event => {
+        if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+        if (event.deltaY < 0) {
+          if (event.timeStamp - lastWheel > 220) armed = true;
+          lastWheel = event.timeStamp;
+          this.nearTop();
+        } else { lastWheel = -Infinity; armed = false; }
+      });
+      listen('touchstart', event => { armed = false; touch = event.touches.length === 1 ? event.touches[0] : null; });
+      listen('touchmove', event => {
+        if (!touch || event.touches.length !== 1) return;
+        const finger = event.touches[0], dy = finger.clientY - touch.clientY;
+        if (Math.abs(dy) < 8) return;
+        armed = dy > 0 && Math.abs(finger.clientX - touch.clientX) <= dy;
+        touch = null;
+        this.nearTop();
+      });
+      listen('touchcancel', () => { armed = false; touch = null; });
+      listen('pointerdown', event => { if (event.pointerType === 'mouse') armed = event.target === viewport; });
+      listen('keydown', event => {
+        if (event.repeat) return;
+        armed = ['ArrowUp', 'PageUp', 'Home'].includes(event.key);
+        this.nearTop();
+      });
+    }
     // Only scrolling up leaves the end. The scroll event of a jump can arrive after late content
     // (fonts, layout) has grown the history, which would otherwise stop following just short of the end.
     this.onScroll = () => {
-      const top = viewport.scrollTop;
-      if (this.atBottom()) this.following = true; else if (top < this.lastTop) this.following = false;
+      // Safari's bounce can carry scrollTop outside either end without the reader changing direction.
+      const top = Math.max(0, Math.min(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight));
+      const upward = top < this.lastTop;
+      if (upward) this.following = false;
+      else if (top > this.lastTop && this.atBottom()) this.following = true;
       this.lastTop = top;
+      if (upward) this.nearTop?.();
       this.updateButton();
       // Where a reader settles, kept for when a new width (the gallery, a turned phone) reflows everything above.
       clearTimeout(this.settling); this.settling = setTimeout(() => { this.place = this.capture(); }, 120);
@@ -59,7 +98,7 @@ export class HistoryScroll {
     if (this.following) return { following: true };
     const top = this.viewport.getBoundingClientRect().top;
     const anchors = [...this.viewport.querySelectorAll('[data-message-id]')].map(node => {
-      const rect = node.getBoundingClientRect();
+      const rect = anchorRect(node);
       return { id: node.dataset.messageId, offset: rect.top - top, bottom: rect.bottom - top };
     }).filter(anchor => anchor.bottom > 0);
     return { following: this.following, scrollTop: this.viewport.scrollTop, anchors };
@@ -67,16 +106,16 @@ export class HistoryScroll {
   restore(saved) {
     if (saved.following) { this.jumpToLatest(); return; }
     this.following = false;
-    const nodes = [...this.viewport.querySelectorAll('[data-message-id]')];
-    const anchor = saved.anchors.find(item => nodes.some(node => node.dataset.messageId === item.id));
+    const nodes = new Map([...this.viewport.querySelectorAll('[data-message-id]')].map(node => [node.dataset.messageId, node]));
+    const anchor = saved.anchors.find(item => nodes.has(item.id));
     if (anchor) {
-      const node = nodes.find(item => item.dataset.messageId === anchor.id);
-      this.viewport.scrollTop += node.getBoundingClientRect().top - this.viewport.getBoundingClientRect().top - anchor.offset;
+      this.viewport.scrollTop += anchorRect(nodes.get(anchor.id)).top - this.viewport.getBoundingClientRect().top - anchor.offset;
     } else this.viewport.scrollTop = saved.scrollTop;
     this.lastTop = this.viewport.scrollTop; this.place = saved;
     this.updateButton();
   }
   destroy() {
+    this.paging?.abort();
     this.observer?.disconnect(); clearTimeout(this.settling);
     this.viewport.removeEventListener('scroll', this.onScroll);
     this.viewport.removeEventListener('click', this.onClick);
@@ -85,10 +124,18 @@ export class HistoryScroll {
   }
 }
 
+// Inside an expanded tool run the reader's anchor is the visible call. Its summary can anchor only while visible.
+const anchorRect = node => (node.run ? node.firstElementChild : node).getBoundingClientRect();
+
 // Older pages end where the live window starts, so polling keeps the newest part current. A Claude subagent's window
 // opens with its task, `pinned` above messages that may come long after it.
 export function mergeHistory(earlier = [], recent, pinned = false) {
-  const task = pinned ? recent.slice(0, 1) : [], live = recent.slice(task.length);
-  const cut = earlier.findIndex(message => message.id === live[0]?.id), ids = new Set(recent.map(message => message.id));
-  return [...task, ...(cut < 0 ? earlier : earlier.slice(0, cut)).filter(message => !ids.has(message.id)), ...live];
+  const task = pinned && recent[0], live = task ? recent.slice(1) : recent;
+  const cut = earlier.findIndex(message => message.id === live[0]?.id), ids = new Set(live.map(message => message.id));
+  const prefix = (cut < 0 ? earlier : earlier.slice(0, cut)).filter(message => !ids.has(message.id));
+  if (task) {
+    const at = prefix.findIndex(message => message.id === task.id);
+    if (at < 0) prefix.unshift(task); else prefix[at] = task;
+  }
+  return [...prefix, ...live];
 }
