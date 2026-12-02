@@ -35,7 +35,7 @@ import { WorkspaceStore } from './workspace.mjs';
 import { HistorySearch, openCodeHistorySource } from './history-search.mjs';
 import { WorkflowService } from './workflow.mjs';
 import { launchPreset } from './workflow-launch.mjs';
-import { root, authFile, dataDir, hookSocket, port, claudeAccounts, readSettings, location } from './config.mjs';
+import { root, authFile, dataDir, hookSocket, port, claudeAccounts, claudeCodeMode, readSettings, location } from './config.mjs';
 
 export async function startServer({ host, hostname, tls = null }) {
   const origin = `${tls ? 'https' : 'http'}://${hostname}:${port}`;
@@ -51,6 +51,8 @@ export async function startServer({ host, hostname, tls = null }) {
   const reviewFlag = await run('codex', ['--help'], { timeout: 3000 })
     .then(({ stdout }) => stdout.includes('--approve-for-me') && stdout.includes('--remote'), () => false);
   const accounts = claudeAccounts();
+  // ponytail: read once at start, like reviewFlag; Code Mode turned on later shows after npm restart.
+  const codeMode = claudeCodeMode(accounts);
   const claude = new ClaudeAdapter(store, hookSocket, { accounts });
   const launches = new Launches(store, { registered: id => claude.list().some(session => session.id === id) });
   const opencode = new OpenCodeAdapter(store, readSettings().opencode);
@@ -88,7 +90,7 @@ export async function startServer({ host, hostname, tls = null }) {
   const place = location();
   const snapshot = () => {
     const sessions = currentSessions();
-    return { sessions, ...workflow.snapshot(), office: seats.update(sessions), towers: towers.update(sessions), battlefields: battlefields.update(sessions), lost: recovery.lost(), lostChecking: recovery.checking(), usage: [codex.usage.snapshot(), ...claudeUsage.map(({ label, poller }) => ({ ...poller.snapshot(), label })), ...opencode.config ? [opencode.usageSnapshot()] : []], features: { messaging: true, steering: true, claudeMessaging: true, workflow: true, codexApprovalReview: reviewFlag, opencode: !!opencode.config }, updatedAt: Date.now(), machine: machineName(), claudeAccounts: accounts.map(({ label }) => label), providers: workflow.health().providers, location: place };
+    return { sessions, ...workflow.snapshot(), office: seats.update(sessions), towers: towers.update(sessions), battlefields: battlefields.update(sessions), lost: recovery.lost(), lostChecking: recovery.checking(), usage: [codex.usage.snapshot(), ...claudeUsage.map(({ label, poller }) => ({ ...poller.snapshot(), label })), ...opencode.config ? [opencode.usageSnapshot()] : []], features: { messaging: true, steering: true, claudeMessaging: true, workflow: true, codexApprovalReview: reviewFlag, claudeCodeMode: codeMode, opencode: !!opencode.config }, updatedAt: Date.now(), machine: machineName(), claudeAccounts: accounts.map(({ label }) => label), providers: workflow.health().providers, location: place };
   };
   const messageTarget = id => {
     const session = codex.list().find(session => session.id === id);
@@ -136,8 +138,9 @@ export async function startServer({ host, hostname, tls = null }) {
   // Any existing directory (~ expands), or with `create` a new one in an existing directory. Claude starts under the account
   // asked for, or the one the project last used. `slot` is the desk or lot the agent was asked for, if any.
   const spawn = async (body = {}) => {
-    const approveForMe = body?.approveForMe ?? false;
+    const approveForMe = body?.approveForMe ?? false, codeModeOff = body?.codeModeOff ?? false;
     if (typeof approveForMe !== 'boolean' || (approveForMe && (body?.provider !== 'codex' || body.presetId !== undefined))) throw fail('Choose Approve for me on a new Codex session.');
+    if (typeof codeModeOff !== 'boolean' || (codeModeOff && (body?.provider !== 'claude' || body.presetId !== undefined))) throw fail('Choose Code Mode off on a new Claude session.');
     if (approveForMe && !reviewFlag) throw fail('This Codex CLI does not support Approve for me.', 409);
     if (body?.presetId !== undefined) return launchPreset(body, { workspace, codex, claude, opencode, defaults, seats, launches, spawnAgent });
     const { cwd: typed, provider, account: label, slot, create } = body || {};
@@ -154,7 +157,7 @@ export async function startServer({ host, hostname, tls = null }) {
     }
     const account = provider === 'claude' ? claude.accountFor(cwd, label) : null, sessionId = provider === 'claude' ? randomUUID() : undefined;
     seats.reserve(cwd, slot);
-    const started = await spawnAgent(cwd, provider, { configDir: account?.label ? account.dir : '', ...await defaults.read(provider, account?.label), sessionId, approveForMe }).catch(e => { seats.release(cwd, slot); throw e; });
+    const started = await spawnAgent(cwd, provider, { configDir: account?.label ? account.dir : '', ...await defaults.read(provider, account?.label), sessionId, approveForMe, codeModeOff }).catch(e => { seats.release(cwd, slot); throw e; });
     launches.watch({ ...started, provider, cwd, account: account?.label || '', sessionId });
     return started;
   };

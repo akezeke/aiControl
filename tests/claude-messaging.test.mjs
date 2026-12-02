@@ -249,6 +249,9 @@ test('new agents open in the tmux session working in the project, never the serv
   const personal = run('');
   await spawnAgent('/w/app', 'claude', { tmux: personal.tmux, configDir: "/home/u/.claude-it's" });
   assert.deepEqual(personal.calls[2].slice(3), ["CLAUDE_CONFIG_DIR='/home/u/.claude-it'\\''s' claude", 'Enter']);
+  const off = run('');
+  await spawnAgent('/w/app', 'claude', { tmux: off.tmux, configDir: '/home/u/.claude-work', codeModeOff: true });
+  assert.equal(off.calls[2][3], "CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 CLAUDE_CONFIG_DIR='/home/u/.claude-work' claude");
   const saved = run('work\t/w/app\n');
   await spawnAgent('/w/app', 'claude', { tmux: saved.tmux, model: 'opus', effort: 'high' });
   assert.equal(saved.calls[2][3], "claude --model 'opus' --effort 'high'");

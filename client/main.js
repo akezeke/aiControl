@@ -1777,7 +1777,7 @@ function spawnButtons(cwd) {
 }
 function projectSpawn(cwd) {
   const control = button('', 'quiet-button spawn-button project-spawn', () => {
-    const choices = hireChoices(state.snapshot, cwd).flatMap(choice => choice.accounts ? choice.accounts.map(account => ({ ...account, label: `Claude · ${account.label}` })) : [choice]);
+    const choices = hireChoices(state.snapshot, cwd).flatMap(choice => choice.accounts ? choice.accounts.map(account => ({ ...account, label: `${choice.label} · ${account.label}` })) : [choice]);
     toggleAccountMenu(control, cwd, choices, 'New agent');
   }, 'plus');
   control.title = 'New agent in this project'; control.setAttribute('aria-label', 'New agent in this project'); control.setAttribute('aria-haspopup', 'menu'); control.setAttribute('aria-expanded', 'false');
@@ -1904,7 +1904,7 @@ async function spawnAgent(cwd, choice, control, slot) {
   if (state.error) return;
   control.disabled = true;
   try {
-    const result = await api('spawn', { cwd, provider: choice.provider, account: choice.account, ...(choice.approveForMe && { approveForMe: true }), ...typeof slot === 'number' ? { slot } : {}, ...choice.create ? { create: true } : {} });
+    const result = await api('spawn', { cwd, provider: choice.provider, account: choice.account, ...(choice.approveForMe && { approveForMe: true }), ...(choice.codeModeOff && { codeModeOff: true }), ...typeof slot === 'number' ? { slot } : {}, ...choice.create ? { create: true } : {} });
     if (result.sessionId) { await refresh(); openPanel(result.sessionId); toast(result.warning || `${choice.name} session created`); }
     else toast(`${choice.name} started in tmux ${result.session}${result.window ? `:${result.window}` : ''}`);
   }

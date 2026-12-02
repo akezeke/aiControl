@@ -44,6 +44,13 @@ export function claudeDirs(home = homedir(), configured = process.env.CLAUDE_CON
   return [...new Set((dirs.length ? dirs : [join(home, '.claude')]).map(dir => resolve(dir)))];
 }
 
+// Whether Claude Code's experimental Code Mode is on: its variable set in the shell or in an account's settings.json env.
+// Then new Claude sessions can also start without it (spawnAgent's codeModeOff).
+export function claudeCodeMode(accounts, env = process.env) {
+  const settingsEnv = dir => { try { return JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8')).env; } catch { return null; } };
+  return [env, ...accounts.map(({ dir }) => settingsEnv(dir))].some(vars => /^(1|true|yes|on)$/i.test(String(vars?.CLAUDE_CODE_EXPERIMENTAL_CODE_MODE ?? '').trim()));
+}
+
 // One Claude Code config folder (CLAUDE_CONFIG_DIR) per account, named anything. The label tells accounts apart
 // (~/.claude-work → work, ~/accounts/personal → personal); it is empty for ~/.claude, which a plain `claude` uses.
 export function claudeAccounts(settings = readSettings(), home = homedir()) {

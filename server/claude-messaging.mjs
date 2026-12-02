@@ -16,9 +16,10 @@ export const runTmux = (args, input) => new Promise((resolve, reject) => {
 });
 // A new agent gets a window in the tmux session already working in this project, else in a session
 // named after it. The command is typed into a shell, so an error or exit stays readable there.
-// configDir starts Claude under another account (CLAUDE_CONFIG_DIR); empty means the default ~/.claude.
+// configDir starts Claude under another account (CLAUDE_CONFIG_DIR); empty means the default ~/.claude. codeModeOff starts
+// it without experimental Code Mode: Claude Code reads the shell's =0 before settings.json's env, so it wins over that.
 // `args` follow the agent's name (recovery.mjs's resume arguments: ids and modes, nothing a shell would read).
-export async function spawnAgent(cwd, provider, { configDir = '', sessionId, model, effort, approveForMe = false, args = [], tmux = runTmux, update = updateCodex } = {}) {
+export async function spawnAgent(cwd, provider, { configDir = '', sessionId, model, effort, approveForMe = false, codeModeOff = false, args = [], tmux = runTmux, update = updateCodex } = {}) {
   if (!['claude', 'codex', 'opencode'].includes(provider)) throw fail('Unknown agent.');
   if (provider === 'opencode' && !/^ses[\w-]+$/.test(sessionId || '')) throw fail('Invalid OpenCode session ID.');
   if (provider === 'claude' && sessionId !== undefined && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(sessionId)) throw fail('Invalid Claude session ID.');
@@ -39,6 +40,7 @@ export async function spawnAgent(cwd, provider, { configDir = '', sessionId, mod
     // Explicit permission options can start a private server. Target the dashboard's local daemon and project.
     if (provider === 'codex' && approveForMe === true) command += ' --remote unix:// --cd "$PWD" --approve-for-me';
     if (provider === 'claude') {
+      if (codeModeOff === true) command = `CLAUDE_CODE_EXPERIMENTAL_CODE_MODE=0 ${command}`;
       // An id chosen here lets the dashboard show the session before Claude registers it (launches.mjs).
       if (sessionId) command += ` --session-id ${sessionId}`;
       if (model) command += ` --model ${quote(model)}`;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { claudeAccounts } from '../server/config.mjs';
+import { claudeAccounts, claudeCodeMode } from '../server/config.mjs';
 import { ClaudeAdapter } from '../server/claude.mjs';
 import { RequestStore } from '../server/requests.mjs';
 import { TranscriptReader } from '../server/messages.mjs';
@@ -23,6 +23,16 @@ test('Claude accounts accept any folder name, expand ~ and drop duplicates', () 
   assert.equal(claudeAccounts({ claudeDirs: ['~/.claude-personal'] }, '/home/u')[0].sessionsDir, '/home/u/.claude-personal/sessions');
   const saved = process.env.CLAUDE_CONFIG_DIR; delete process.env.CLAUDE_CONFIG_DIR;
   try { assert.deepEqual(claudeAccounts({ claudeDirs: [] }, '/home/u').map(a => a.dir), ['/home/u/.claude']); } finally { if (saved !== undefined) process.env.CLAUDE_CONFIG_DIR = saved; }
+});
+
+test('Code Mode is on when the shell or an account’s settings turn it on', async t => {
+  const home = await temporary(t), on = join(home, 'on'), off = join(home, 'off');
+  await mkdir(on); await mkdir(off);
+  await writeFile(join(on, 'settings.json'), JSON.stringify({ env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '1' } }));
+  await writeFile(join(off, 'settings.json'), JSON.stringify({ env: { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: '0' } }));
+  assert.equal(claudeCodeMode([{ dir: off }, { dir: join(home, 'missing') }], {}), false);
+  assert.equal(claudeCodeMode([{ dir: off }, { dir: on }], {}), true);
+  assert.equal(claudeCodeMode([{ dir: off }], { CLAUDE_CODE_EXPERIMENTAL_CODE_MODE: 'true' }), true);
 });
 
 test('setup finds Claude folders by their contents, not their names', async t => {

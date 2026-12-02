@@ -147,7 +147,7 @@ const snapshot = () => {
     towers: towers.update(sessions),
     battlefields: battlefields.update(sessions),
     lost,
-    usage, features: { messaging: true, steering: true, claudeMessaging: true, opencode: true, workflow: true, codexApprovalReview: true }, updatedAt: Date.now(), machine: 'demo', claudeAccounts: ['', 'work'],
+    usage, features: { messaging: true, steering: true, claudeMessaging: true, opencode: true, workflow: true, codexApprovalReview: true, claudeCodeMode: true }, updatedAt: Date.now(), machine: 'demo', claudeAccounts: ['', 'work'],
     providers: workflow.health().providers,
   };
 };
