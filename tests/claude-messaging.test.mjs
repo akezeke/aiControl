@@ -515,6 +515,9 @@ test('a numbered dialog on Claude’s screen reads as its question, details and 
   // /model's confirmation has no Esc footer; its options end the screen.
   assert.deepEqual(terminalDialog(['› Message from @agent', '▔▔▔▔▔▔▔▔▔▔', '   Switch model?', '   Your next response will be slower', '', '   This conversation is cached for the current model.', '', '   ❯ 1. Yes, switch to Opus', '     2. No, go back', ''].join('\n')),
     { question: 'This conversation is cached for the current model.', details: 'Switch model?\nYour next response will be slower', options: ['Yes, switch to Opus', 'No, go back'] });
+  const countdown = s => terminalDialog(['────────', ' Bash command', '   grep x', ' ⚠ Claude Code will automatically block this request in ' + s + ', to avoid holding', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel'].join('\n'));
+  assert.deepEqual(countdown('0:40'), countdown('0:39'));
+  assert.equal(countdown('0:40').details, 'Bash command\ngrep x\n⚠ Claude Code will automatically block this request, to avoid holding');
   for (const screen of ['────\n❯ \n────', 'Steps:\n1. Build\n2. Test', 'Pick one\n❯ 1. Yes\n  3. No\nEsc to cancel', '────────\n❯ 1. Only\nEsc to cancel']) assert.equal(terminalDialog(screen), null);
 });
 

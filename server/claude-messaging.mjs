@@ -101,7 +101,9 @@ export function terminalDialog(screen = '') {
   const question = rows[at]?.trim(), rule = row => /^\s*[─╌▔]{8,}\s*$/.test(row);
   if (options.length < 2 || !question || rule(rows[at])) return null;
   const top = Math.max(rows.findLastIndex((row, i) => i < at && /^\s*[─▔]{8,}\s*$/.test(row)), at - 21);
-  const details = rows.slice(top + 1, at).filter(row => row.trim() && !rule(row)).map(row => row.replace(/^\s*│\s?/, '').trim()).join('\n').slice(0, 4000);
+  // The auto-deny countdown ("…will automatically block this request in 0:40") ticks every second; kept, each capture
+  // would be a new dialog and the request id the dashboard holds stale before anyone can answer.
+  const details = rows.slice(top + 1, at).filter(row => row.trim() && !rule(row)).map(row => row.replace(/^\s*│\s?/, '').replace(/(\bautomatically\b.*?) in \d+:\d\d\b/i, '$1').trim()).join('\n').slice(0, 4000);
   return { question: question.slice(0, 300), details, options };
 }
 export const dialogKey = dialog => JSON.stringify([dialog.question, dialog.details, dialog.options]);
