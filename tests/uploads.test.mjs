@@ -50,7 +50,7 @@ function pane(t, { chips = true } = {}) {
   };
   return mkdtemp(join(tmpdir(), 'ai-control-uploads-')).then(dir => {
     t.after(() => rm(dir, { recursive: true, force: true }));
-    return { dir, calls, adapter: new ClaudeMessaging({ tmux, alive: async () => true, parent: async pid => pid === 123 ? 100 : 1, pollMs: 1, settleMs: 40, uploadDir: join(dir, 'uploads'), keepUploadMs: 0 }) };
+    return { dir, calls, adapter: new ClaudeMessaging({ tmux, alive: async () => true, parent: async pid => pid === 123 ? 100 : 1, pollMs: 1, settleMs: 40, uploadDir: join(dir, 'uploads') }) };
   });
 }
 const record = { pid: 123, procStart: '456', sessionId: '11111111-2222-3333-4444-555555555555', tmux: 'main.%7', status: 'idle' };
@@ -63,9 +63,10 @@ test('Claude in tmux gets each image as a pasted file path, then the text', asyn
   const pasted = calls.filter(call => call[0] === 'load-buffer').map(call => call[4]);
   assert.equal(pasted.length, 3);
   assert.match(pasted[0], /uploads\/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-1\.png$/); assert.match(pasted[1], /-2\.png$/);
-  assert.equal(pasted[2], ' What is this?');
+  assert.equal(pasted[2], ' What is this?\n(Image files are deleted after 24 h; copy one to keep it.)');
+  // Subagents read the path long after the paste settles, so the files stay.
   await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(await readdir(join(dir, 'uploads')), []);
+  assert.deepEqual((await readdir(join(dir, 'uploads'))).sort(), ['aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-1.png', 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee-2.png']);
   await assert.rejects(adapter.send(record, submit({ images: [] })), /already used/);
 });
 

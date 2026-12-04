@@ -134,8 +134,8 @@ export class ClaudeMessaging {
   submissions = new Map();
   sockets = new Set();
   typing = Promise.resolve();
-  constructor({ alive, openSocket = connect, stat = lstat, canonical = realpath, uid = process.getuid?.(), platform = process.platform, timeoutMs = 5000, tmux = runTmux, parent = parentPid, pollMs = 100, settleMs = 3000, exitMs = 15_000, processes = listProcesses, signal = (pid, name) => process.kill(pid, name), uploadDir = join(dataDir, 'uploads'), keepUploadMs = 60_000 } = {}) {
-    Object.assign(this, { uploadDir, keepUploadMs, alive, openSocket, stat, canonical, uid, platform, timeoutMs, tmux, parent, pollMs, settleMs, exitMs, processes, signal });
+  constructor({ alive, openSocket = connect, stat = lstat, canonical = realpath, uid = process.getuid?.(), platform = process.platform, timeoutMs = 5000, tmux = runTmux, parent = parentPid, pollMs = 100, settleMs = 3000, exitMs = 15_000, processes = listProcesses, signal = (pid, name) => process.kill(pid, name), uploadDir = join(dataDir, 'uploads') } = {}) {
+    Object.assign(this, { uploadDir, alive, openSocket, stat, canonical, uid, platform, timeoutMs, tmux, parent, pollMs, settleMs, exitMs, processes, signal });
   }
   async available(record) {
     if (tmuxPaneId(record)) return 'tmux';
@@ -348,22 +348,20 @@ export class ClaudeMessaging {
     return result;
   }
   // Claude takes a pasted path to an image file as an attachment ([Image #1]), so each image is written to a file
-  // there and its path pasted before the text. Files linger briefly, in case Claude reads one late, then go.
+  // there and its path pasted before the text. Sessions and their subagents read that path long after the paste,
+  // so a sent image stays for a day and is swept on a later upload; only a failed paste drops it at once.
   async saveImages(images, id) {
     if (!images.length) return [];
     await mkdir(this.uploadDir, { recursive: true, mode: 0o700 });
-    const old = Date.now() - 3_600_000;
+    const old = Date.now() - 86_400_000;
     for (const name of await readdir(this.uploadDir).catch(() => [])) if ((await stat(join(this.uploadDir, name)).catch(() => null))?.mtimeMs < old) await rm(join(this.uploadDir, name), { force: true });
     const files = images.map((image, index) => join(this.uploadDir, `${id}-${index + 1}.${extensions[image.type]}`));
     try { await Promise.all(files.map((file, index) => writeFile(file, images[index].bytes, { mode: 0o600 }))); }
-    catch { await this.dropImages(files, 0); throw fail('Could not save the images for Claude.', 503); }
+    catch { await this.dropImages(files); throw fail('Could not save the images for Claude.', 503); }
     return files;
   }
-  dropImages(files, delay = this.keepUploadMs) {
-    if (!files.length) return Promise.resolve();
-    const remove = () => Promise.all(files.map(file => rm(file, { force: true }))).catch(() => {});
-    if (delay > 0) { setTimeout(remove, delay).unref?.(); return Promise.resolve(); }
-    return remove();
+  dropImages(files) {
+    return Promise.all(files.map(file => rm(file, { force: true }))).catch(() => {});
   }
   type(pane, body, images = []) {
     // Strip control characters so text cannot end the bracketed paste or send keys.
@@ -384,9 +382,10 @@ export class ClaudeMessaging {
           if (!drafted) await this.tmux(['send-keys', '-t', pane, 'C-u']).catch(() => {});
           throw error;
         }
-        if (text.trim() || !files.length) await this.paste(pane, files.length ? ` ${text}` : text, body.clientMessageId);
-      } catch (error) { await this.dropImages(files, 0); throw error; }
-      this.dropImages(files);
+        // The note tells Claude the paths above are temporary, so it copies an image before passing it on.
+        const note = files.length ? `${text.trim() ? '\n' : ''}(Image files are deleted after 24 h; copy one to keep it.)` : '';
+        await this.paste(pane, files.length ? ` ${text}${note}` : text, body.clientMessageId);
+      } catch (error) { await this.dropImages(files); throw error; }
       // A busy or long session can take a while to take in a paste, and an early Enter hits an empty
       // prompt. So wait until the text shows in the input line, press Enter, and press again only
       // while our own text is still visibly there (so a retry can never confirm a dialog).
