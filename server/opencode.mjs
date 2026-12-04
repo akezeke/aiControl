@@ -23,17 +23,21 @@ export function openCodeConfig(value) {
 
 // Fixed server origin, no redirects or browser-visible credentials. Provider keys remain in OpenCode.
 export class OpenCodeClient {
-  constructor(config, { fetch: fetcher = fetch, signal } = {}) { this.config = openCodeConfig(config); this.fetch = fetcher; this.signal = signal; }
+  constructor(config, { fetch: fetcher = fetch, signal, timeoutMs = 15_000 } = {}) { this.config = openCodeConfig(config); this.fetch = fetcher; this.signal = signal; this.timeoutMs = timeoutMs; }
   async request(path, { method = 'GET', body, directory, query = {} } = {}) {
     const url = new URL(this.config.url + path);
     for (const [key, value] of Object.entries({ ...query, directory })) if (value != null) url.searchParams.set(key, String(value));
     const headers = { Accept: 'application/json' };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
     if (this.config.password) headers.Authorization = `Basic ${Buffer.from(`${this.config.username}:${this.config.password}`).toString('base64')}`;
+    // A plain timer, not AbortSignal.timeout inside AbortSignal.any: Node 22 lets a garbage collection drop that timeout
+    // while the body is read, and the request then waits forever. The timer covers the body too.
+    const controller = new AbortController(), cancel = () => controller.abort(this.signal.reason);
+    const timer = setTimeout(() => controller.abort(new DOMException('OpenCode did not answer in time.', 'TimeoutError')), this.timeoutMs);
+    if (this.signal?.aborted) cancel(); else this.signal?.addEventListener('abort', cancel, { once: true });
     let response;
     try {
-      response = await this.fetch(url, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error',
-        signal: AbortSignal.any([AbortSignal.timeout(15_000), ...this.signal ? [this.signal] : []]) });
+      response = await this.fetch(url, { method, headers, ...(body !== undefined ? { body: JSON.stringify(body) } : {}), redirect: 'error', signal: controller.signal });
       if (!response.ok) {
         await response.body?.cancel();
         throw Object.assign(fail([401, 403].includes(response.status) ? 'OpenCode refused access. Check its server password in npm run setup.'
@@ -56,7 +60,7 @@ export class OpenCodeClient {
     } catch (error) {
       if (error.status) throw error;
       throw fail(method === 'GET' ? 'OpenCode is unreachable. Check that its server is running.' : 'OpenCode did not confirm the action. Check the session before trying again.', 503);
-    }
+    } finally { clearTimeout(timer); this.signal?.removeEventListener('abort', cancel); }
   }
 }
 

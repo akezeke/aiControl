@@ -63,6 +63,21 @@ test('slow requests are deduplicated and failures retain timestamped data withou
   assert.equal(unavailable.snapshot().updatedAt, null);
 });
 
+test('a read that never answers is given up on, so later polls still ask', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now });
+  const flush = () => new Promise(done => setImmediate(done));
+  let reads = 0, signal;
+  const poller = new UsagePoller('claude', 'Claude Code', async value => { reads++; signal = value; return new Promise(() => {}); }, { timeoutMs: 15_000 });
+  poller.update([window]);
+  poller.refresh(); await flush();
+  t.mock.timers.tick(14_999); await flush(); assert.equal(signal.aborted, false);
+  t.mock.timers.tick(1); await flush();
+  assert.equal(signal.aborted, true);
+  const snapshot = poller.snapshot();
+  assert.equal(snapshot.status, 'stale'); assert.match(snapshot.detail, /timed out/); assert.deepEqual(snapshot.windows, [window]);
+  poller.refresh(); await flush(); assert.equal(reads, 2);
+});
+
 test('disconnect and account changes discard late responses and old account data', async () => {
   let resolve, signal;
   const poller = new UsagePoller('codex', 'Codex', async value => { signal = value; return new Promise(done => { resolve = done; }); });

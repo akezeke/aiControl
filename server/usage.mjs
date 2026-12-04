@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { claudeCredentials } from './claude-credentials.mjs';
 
-export const usageRefreshMs = 5 * 60_000;
+export const usageRefreshMs = 5 * 60_000, usageTimeoutMs = 15_000;
 const unavailable = detail => Object.assign(new Error(detail), { usageDetail: detail });
 const percent = value => typeof value === 'number' && Number.isFinite(value) && value >= 0;
 const timestamp = value => typeof value === 'number' && Number.isFinite(value) && value > 0 && value <= 8.64e15 ? value : null;
@@ -48,7 +48,7 @@ export function claudeUsageReader({ credentialsFile = join(process.env.CLAUDE_CO
     if (Array.isArray(auth.scopes) && !auth.scopes.includes('user:profile')) throw unavailable('This Claude login does not provide account usage.');
     const response = await fetchUsage('https://api.anthropic.com/api/oauth/usage', {
       headers: { Authorization: `Bearer ${auth.accessToken}`, 'anthropic-beta': 'oauth-2025-04-20' },
-      redirect: 'error', signal: AbortSignal.any([signal, AbortSignal.timeout(10_000)]),
+      redirect: 'error', signal, // UsagePoller times the request out
     });
     if (response.status === 401 || response.status === 403) throw unavailable('Claude usage access was refused. Check your login in Claude Code.');
     if (response.status === 429) throw unavailable('Claude usage is temporarily rate limited. Retrying in five minutes.');
@@ -60,8 +60,8 @@ export function claudeUsageReader({ credentialsFile = join(process.env.CLAUDE_CO
 // One server-side poll per provider, shared by every dashboard tab. Failed
 // requests retain the last successful values and timestamp, explicitly stale.
 export class UsagePoller {
-  constructor(provider, name, read, { now = Date.now, intervalMs = usageRefreshMs } = {}) {
-    this.provider = provider; this.name = name; this.read = read; this.now = now; this.intervalMs = intervalMs;
+  constructor(provider, name, read, { now = Date.now, intervalMs = usageRefreshMs, timeoutMs = usageTimeoutMs } = {}) {
+    this.provider = provider; this.name = name; this.read = read; this.now = now; this.intervalMs = intervalMs; this.timeoutMs = timeoutMs;
     this.windows = []; this.updatedAt = null; this.status = 'loading'; this.detail = 'Loading usage…'; this.revision = 0;
   }
   start() {
@@ -79,15 +79,22 @@ export class UsagePoller {
     if (this.pending) return this.pending.promise;
     const request = { controller: new AbortController(), revision: this.revision };
     this.pending = request;
-    request.promise = Promise.resolve().then(() => {
+    // A read that never settles would hold `pending` and skip every later poll, so give up on it after timeoutMs.
+    // A plain timer: Node 22 lets a garbage collection drop an AbortSignal.timeout combined with AbortSignal.any.
+    let timer;
+    const timedOut = new Promise((_, reject) => {
+      timer = setTimeout(() => { request.controller.abort(); reject(unavailable(`${this.name} usage timed out. Retrying in five minutes.`)); }, this.timeoutMs);
+      timer.unref?.();
+    });
+    request.promise = Promise.race([Promise.resolve().then(() => {
       if (this.pending === request) return this.read(request.controller.signal);
-    }).then(windows => {
+    }), timedOut]).then(windows => {
       if (this.pending === request && this.revision === request.revision) this.update(windows);
     }).catch(error => {
       if (this.pending !== request || this.revision !== request.revision) return;
       this.status = this.updatedAt !== null ? 'stale' : 'unavailable';
       this.detail = error.usageDetail || `${this.name} usage could not be refreshed. Retrying in five minutes.`;
-    }).finally(() => { if (this.pending === request) this.pending = null; });
+    }).finally(() => { clearTimeout(timer); if (this.pending === request) this.pending = null; });
     return request.promise;
   }
   stop(detail = 'Usage updates are disconnected.') {

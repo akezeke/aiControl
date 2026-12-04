@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import v8 from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { OpenCodeAdapter, OpenCodeClient, openCodeConfig } from '../server/opencode.mjs';
 import { openCodeMessages, openCodeSession, usageRecords, usagePeriods } from '../server/opencode-data.mjs';
 
@@ -180,6 +182,18 @@ test('OpenCode client sanitizes authentication errors and stops at redirects', a
     assert.equal(options.redirect, 'error'); return new Response('secret provider detail', { status: 401 });
   } });
   await assert.rejects(client.request('/session'), error => /refused access/.test(error.message) && !error.message.includes('secret'));
+});
+
+test('OpenCode requests that never answer still time out after a garbage collection', async () => {
+  v8.setFlagsFromString('--expose-gc'); const gc = runInNewContext('gc');
+  // Headers arrive, then the body stalls; like fetch, the stream only errors when the request's signal aborts.
+  const client = new OpenCodeClient({ url: 'http://localhost:4096' }, { timeoutMs: 200, fetch: async (_url, { signal }) => new Response(new ReadableStream({
+    start(stream) { signal.addEventListener('abort', () => stream.error(signal.reason)); },
+  }), { headers: { 'content-type': 'application/json' } }) });
+  const request = client.request('/session');
+  await new Promise(done => setTimeout(done, 20)); gc();
+  const result = await Promise.race([request.then(() => 'answered', error => error.message), new Promise(done => setTimeout(done, 1000, 'still waiting'))]);
+  assert.match(result, /unreachable/);
 });
 
 test('OpenCode has independent hire and messaging capabilities', () => {
