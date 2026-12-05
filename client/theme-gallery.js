@@ -1,6 +1,6 @@
 import './theme-gallery.css';
 import './atmosphere.css';
-import { themes } from './themes.js';
+import { themes, textSizes, textSize, setTextSize } from './themes.js';
 import { groupThemes, createThemeFavourites } from './theme-gallery-model.js';
 import { atmosphereLevels, atmospherePreference, effectiveAtmosphere, onAtmosphereChange, setAtmosphere, systemReducedMotion } from './atmosphere.js';
 
@@ -31,6 +31,10 @@ export function showThemeGallery({ trigger, current, onChoose, outlined, onOutli
   }
   atmosphere.append(choices, system); settings.append(atmosphere);
   syncAtmosphere(); const stopMotion = onAtmosphereChange(syncAtmosphere);
+  const text = el('fieldset', 'theme-atmosphere'), sizes = el('div', 'theme-segments'); text.append(el('legend', '', 'Text'), sizes); text.title = 'Chat and composer';
+  const syncText = () => { for (const node of sizes.children) node.setAttribute('aria-pressed', String(Number(node.dataset.size) === textSize())); };
+  for (const size of textSizes) { const choice = button('', `${Math.round(size * 100)}%`, () => { setTextSize(size); syncText(); }); choice.dataset.size = size; sizes.append(choice); }
+  syncText(); settings.append(text);
   if (current === 'office') {
     const label = el('label', 'theme-picker-setting');
     const input = el('input'); input.type = 'checkbox'; input.checked = !!outlined;

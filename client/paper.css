@@ -39,6 +39,7 @@
   .badge.green .dot::after { content: none; }
   .provider-icon { filter: grayscale(1); }
   .typing::after { content: none; }
+  ::selection { background: var(--accent-soft); color: var(--text); }
   :is(.new-session-dialog, .shot-viewer) { box-shadow: var(--shadow-lg); }
   :is(.new-session-dialog, .shot-viewer)::backdrop { background: color-mix(in srgb, var(--bg) 75%, transparent); }
   :is(.fire-button, .clear-button).armed { color: var(--panel); }
@@ -56,7 +57,8 @@
 :root[data-theme=paper][data-scheme=dark] {
   color-scheme: dark;
   --bg: #242722; --panel: #2b2e28; --panel-2: #343831; --sunken: #262923;
-  --text: #dddcd2; --text-2: #c0c2b5; --text-3: #a5ab9a;
+  /* About 9:1 on the panel: past 10:1 light text starts to glow and blur (halation), worst with astigmatism. */
+  --text: #d0d0c5; --text-2: #c0c2b5; --text-3: #a5ab9a;
   --line: #454a40; --line-2: #707966;
   --accent: #b0bfaa; --accent-2: #c6d2bf; --accent-ink: #252b22; --accent-soft: #373f34;
   --ok: #aabb9c; --ok-soft: #353e2f; --warn: #c9b48a; --warn-soft: #403a2b; --warn-line: #877855;
@@ -64,6 +66,8 @@
   --codex-art: url('/providers/orbit-light-codex.webp'); --claude-art: url('/providers/orbit-dark-claude.webp'); --opencode-art: url('/providers/orbit-dark-opencode.webp');
   /* Preserve provider colours so their small marks remain distinguishable on graphite. */
   .provider-icon { filter: none; }
+  /* Screenshots are mostly white pages: dim them so they don't flare against the dark paper. */
+  img:not(.theme-gallery-preview) { filter: brightness(.8); }
 }
 
 /* Small paper specimens in both theme pickers; no image downloads. */

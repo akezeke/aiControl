@@ -39,6 +39,15 @@ export const themes = [
   { id: 'nodes-mycelium', look: 'nodes', scheme: 'dark', name: 'Nodes · Mycelium', node: 'Mycelium', color: '#0e0f0a' },
 ];
 const storageKey = 'ai-control-theme';
+
+// Text size scales the chat and composer only: zoom on the root would also scale 100dvh layouts and blur the scene canvases.
+export const textSizes = [1, 1.1, 1.25, 1.4];
+const textKey = 'ai-control-text-size';
+export function textSize() { try { const size = Number(localStorage.getItem(textKey)); return textSizes.includes(size) ? size : 1; } catch { return 1; } }
+export function setTextSize(size) {
+  document.documentElement.style.setProperty('--text-zoom', size);
+  try { localStorage.setItem(textKey, size); } catch { /* per tab only */ }
+}
 export function hasSavedTheme() { try { return themes.some(theme => theme.id === localStorage.getItem(storageKey)); } catch { return true; } }
 export function savedTheme() {
   try { return themes.find(theme => theme.id === localStorage.getItem(storageKey))?.id || 'alien'; }

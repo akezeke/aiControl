@@ -20,7 +20,7 @@ import './feed.css';
 import './paper.css';
 import './chat.css';
 import { providerIcon } from './provider-icons.js';
-import { applyTheme, savedTheme, hasSavedTheme, themes, bootSequence } from './themes.js';
+import { applyTheme, savedTheme, hasSavedTheme, themes, bootSequence, setTextSize, textSize } from './themes.js';
 import { PanelNavigation } from './navigation.js';
 import { HistoryScroll, mergeHistory } from './history-scroll.js';
 import { populateOnOpen } from './lazy-details.js';
@@ -62,7 +62,7 @@ import { canUsePasskeys, cancelPasskey, passkeyError, unlockWithPasskey, passkey
 
 const app = document.querySelector('#app');
 const firstVisit = !hasSavedTheme();
-applyTheme(savedTheme());
+applyTheme(savedTheme()); setTextSize(textSize());
 const idleMs = 10 * 60_000;
 const sessionActivity = new SessionActivity();
 const statValues = new Map();

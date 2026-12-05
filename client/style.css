@@ -300,6 +300,7 @@ button.brand { min-width: 40px; min-height: 40px; padding: 0; border: 0; border-
 .recent-messages { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; }
 .history-viewport { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior-y: contain; overflow-anchor: none; scrollbar-gutter: stable; padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left)); background: var(--bg); }
 .history-viewport:focus-visible { outline-offset: -2px; }
+.history-content, .chat-requests, .message-form { zoom: var(--text-zoom, 1); }
 .history-content { min-height: 100%; max-width: 880px; margin-inline: auto; display: flex; flex-direction: column; padding: 8px 0 16px; }
 .chat-requests > *, .message-composer > * { max-width: 880px; margin-inline: auto; }
 .history-content > .recent-message:first-child { margin-top: auto; }
