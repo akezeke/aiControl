@@ -45,8 +45,10 @@ export class HistoryScroll {
     // (fonts, layout) has grown the history, which would otherwise stop following just short of the end.
     this.onScroll = () => {
       // Safari's bounce can carry scrollTop outside either end without the reader changing direction.
-      const top = Math.max(0, Math.min(viewport.scrollTop, viewport.scrollHeight - viewport.clientHeight));
-      const upward = top < this.lastTop;
+      const end = viewport.scrollHeight - viewport.clientHeight, top = Math.max(0, Math.min(viewport.scrollTop, end));
+      // A shorter history or a taller viewport pulls the end up to a following reader: the browser clamps scrollTop,
+      // and Firefox reports it before ResizeObserver runs. Still at the end, they have not scrolled up.
+      const upward = top < this.lastTop && !(this.following && end - top < 1);
       if (upward) this.following = false;
       else if (top > this.lastTop && this.atBottom()) this.following = true;
       this.lastTop = top;
@@ -64,6 +66,7 @@ export class HistoryScroll {
       }
     };
     this.onToggle = event => {
+      if (event.target.reopened) { delete event.target.reopened; return; }
       if (event.target.tagName === 'DETAILS' && event.target.open) {
         this.following = false;
         this.updateButton();
@@ -138,4 +141,10 @@ export function mergeHistory(earlier = [], recent, pinned = false) {
     if (at < 0) prefix.unshift(task); else prefix[at] = task;
   }
   return [...prefix, ...live];
+}
+
+// Polling redraws an entry the reader had open. Opening the new copy queues a toggle that is not the reader expanding it.
+export function reopen(details, open) {
+  details.open = open;
+  if (open) details.reopened = true;
 }

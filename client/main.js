@@ -22,7 +22,7 @@ import './chat.css';
 import { providerIcon } from './provider-icons.js';
 import { applyTheme, savedTheme, hasSavedTheme, themes, bootSequence, setTextSize, textSize } from './themes.js';
 import { PanelNavigation } from './navigation.js';
-import { HistoryScroll, mergeHistory } from './history-scroll.js';
+import { HistoryScroll, mergeHistory, reopen } from './history-scroll.js';
 import { populateOnOpen } from './lazy-details.js';
 import { historyEntries } from './history-shots.js';
 import { shotStrip, shotUrl, takeShotContainer, thumbUrl } from './shot-strip.js';
@@ -1570,7 +1570,7 @@ function toolLine(message, sessionId, previous) {
   const signature = JSON.stringify(message);
   if (previous?.toolSignature === signature) return previous;
   const details = el('details', `recent-message tool${message.failed ? ' failed' : ''}`), summary = el('summary');
-  details.toolSignature = signature; details.dataset.toolId = message.id; details.open = !!previous?.open;
+  details.toolSignature = signature; details.dataset.toolId = message.id; reopen(details, !!previous?.open);
   const line = el('code', 'tool-call', message.text); line.title = [message.detail, message.failed && 'Failed', message.timestamp && new Date(message.timestamp).toLocaleString()].filter(Boolean).join('\n');
   summary.append(line); details.append(summary);
   populateOnOpen(details, () => {
@@ -1606,7 +1606,7 @@ function toolRun(run, previous, sessionId, currentTool, mountedRows) {
     const row = previousRows.get(call.id);
     return row?.open && !row.parentElement?.closest('details:not([open])');
   };
-  const details = el('details', 'tool-run'); details.open = !!previous?.open || run.some(reading); details.run = run;
+  const details = el('details', 'tool-run'); reopen(details, !!previous?.open || run.some(reading)); details.run = run;
   const earlierPoll = call => call.poll && !call.failed && call.id !== currentTool;
   const pollsOpen = !!previous?.querySelector('.earlier-polls[open]') || run.some(call => earlierPoll(call) && reading(call));
   const preview = run.findLast(call => !earlierPoll(call)) || run.at(-1);
@@ -1618,7 +1618,7 @@ function toolRun(run, previous, sessionId, currentTool, mountedRows) {
     const row = call => { const node = toolLine(call, sessionId, previousRows.get(call.id)); node.dataset.messageId = call.id; return node; };
     const rows = run.filter(call => !earlierPoll(call)).map(row), polls = run.filter(earlierPoll);
     if (polls.length) {
-      const history = el('details', 'earlier-polls'); history.open = pollsOpen;
+      const history = el('details', 'earlier-polls'); reopen(history, pollsOpen);
       history.append(el('summary', '', `${polls.length} earlier poll${polls.length === 1 ? '' : 's'}`));
       populateOnOpen(history, () => polls.map(row));
       rows.push(history);
@@ -1638,7 +1638,7 @@ function messageNode(message, session, previous) {
   const body = el('div', 'message-text'); body.innerHTML = rendered.html;
   article.append(meta, body);
   if (rendered.more) {
-    const more = el('details', 'message-more'); more.dataset.id = message.id; more.open = !!previous?.querySelector('details[open]');
+    const more = el('details', 'message-more'); more.dataset.id = message.id; reopen(more, !!previous?.querySelector('details[open]'));
     const toggle = el('summary', 'quiet-button', more.open ? 'Read less' : 'Read more');
     more.ontoggle = () => { toggle.textContent = more.open ? 'Read less' : 'Read more'; };
     const rest = el('div', 'message-text'); rest.innerHTML = rendered.more;

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { HistoryScroll, mergeHistory } from '../client/history-scroll.js';
+import { HistoryScroll, mergeHistory, reopen } from '../client/history-scroll.js';
 
 function events(object = {}) {
   const listeners = new Map();
@@ -134,6 +134,27 @@ test('expanding an earlier message pauses following before its height changes', 
   viewport.emit('click', { target: { closest: () => summary } });
   viewport.messages[1].height += 300; flow.resized();
   assert.equal(viewport.scrollTop, 400); assert.equal(latest.hidden, false);
+  flow.destroy();
+});
+
+test('the end moving up to meet a following reader does not stop following', () => {
+  const { viewport, latest, flow } = pane([200, 200, 200]);
+  // A shorter last message (or a taller viewport) makes the browser clamp scrollTop before ResizeObserver runs.
+  viewport.messages[2].height = 120; viewport.scrollTop = viewport.scrollTop; viewport.emit('scroll');
+  const saved = flow.capture(); viewport.messages.push({ id: 'new', height: 120 }); flow.restore(saved);
+  assert.equal(viewport.scrollTop, 440); assert.equal(latest.hidden, true);
+  flow.destroy();
+});
+
+test('reopening what the reader had open when polling redraws it does not stop following', () => {
+  const { viewport, latest, flow } = pane([200, 200, 200]);
+  const redrawn = { tagName: 'DETAILS' }; reopen(redrawn, true);
+  viewport.emit('toggle', { target: redrawn });
+  const saved = flow.capture(); viewport.messages.push({ id: 'new', height: 120 }); flow.restore(saved);
+  assert.equal(viewport.scrollTop, 520); assert.equal(latest.hidden, true);
+  // The reader opening it again later still pauses.
+  redrawn.open = false; redrawn.open = true; viewport.emit('toggle', { target: redrawn });
+  assert.equal(flow.following, false);
   flow.destroy();
 });
 
