@@ -506,7 +506,7 @@ test('force firing bypasses a shell block but still checks the live registration
 const worktreeDialog = ['● Agent finished', '────────────────', ' Tool use', ' │ Creates an isolated worktree', '╌╌╌╌╌╌╌╌╌╌', ' Entering worktree(/work/.worktrees/fix)', '╌╌╌╌╌╌╌╌╌╌',
   ' │ permission-root relocation to "/work/.worktrees/fix" — a model-supplied worktree outside .claude/worktrees/', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', ' Esc to cancel · Tab to amend'].join('\n');
 
-test('a numbered dialog on Claude’s screen reads as its question, details and options', () => {
+test('a numbered dialog on Claude’s screen reads as its question, details and options', async () => {
   assert.deepEqual(terminalDialog(worktreeDialog), { question: 'Do you want to proceed?', options: ['Yes', 'No'],
     details: 'Tool use\nCreates an isolated worktree\nEntering worktree(/work/.worktrees/fix)\npermission-root relocation to "/work/.worktrees/fix" — a model-supplied worktree outside .claude/worktrees/' });
   // A long option wraps onto an indented row.
@@ -518,6 +518,17 @@ test('a numbered dialog on Claude’s screen reads as its question, details and 
   const countdown = s => terminalDialog(['────────', ' Bash command', '   grep x', ' ⚠ Claude Code will automatically block this request in ' + s + ', to avoid holding', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' Esc to cancel'].join('\n'));
   assert.deepEqual(countdown('0:40'), countdown('0:39'));
   assert.equal(countdown('0:40').details, 'Bash command\ngrep x\n⚠ Claude Code will automatically block this request, to avoid holding');
+  const resume = sel => ['▔▔▔▔▔▔▔▔', '  Resume session (' + (sel + 1) + ' of 50)', '', '  ⌕ type to search', '    tankGame', '',
+    ...['Triangle budgets', 'Wind shadows', 'Roof intersections'].flatMap((title, i) => [(i === sel ? '  ❯ ' : i === 2 ? '  ↓ ' : '    ') + title, '    ' + (i + 2) + ' minutes ago · main · 3MB', '']),
+    '  Space to preview · Enter to resume · ctrl+a to show all projects', '  ctrl+r to rename · Esc to close'].join('\n');
+  assert.deepEqual(terminalDialog(resume(0)), { question: 'Resume session (1 of 50)', details: '', selected: 0,
+    options: ['Triangle budgets · 2 minutes ago · main · 3MB', 'Wind shadows · 3 minutes ago · main · 3MB', 'Roof intersections · 4 minutes ago · main · 3MB'] });
+  // The picker takes arrow keys: the ❯ moves onto the chosen session before Enter.
+  let sel = 0; const keys = [];
+  const messaging = new ClaudeMessaging({ alive: async () => true, pollMs: 1, settleMs: 50, tmux: async ([command, , , ...rest]) => { if (command === 'send-keys') { keys.push(...rest); for (const key of rest) sel += key === 'Down' ? 1 : key === 'Up' ? -1 : 0; } return ''; } });
+  messaging.dialog = async () => ({ ...terminalDialog(resume(sel)), pane: '%1' });
+  assert.deepEqual(await messaging.choose(record, await messaging.dialog(), 3), { ok: true });
+  assert.deepEqual(keys, ['Down', 'Down', 'Enter']);
   for (const screen of ['────\n❯ \n────', 'Steps:\n1. Build\n2. Test', 'Pick one\n❯ 1. Yes\n  3. No\nEsc to cancel', '────────\n❯ 1. Only\nEsc to cancel']) assert.equal(terminalDialog(screen), null);
 });
 

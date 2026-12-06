@@ -85,6 +85,8 @@ export function trustMenu(screen = '') {
 // the question is the row above them and the details what the dialog shows above that, up to its top rule.
 export function terminalDialog(screen = '') {
   const rows = screen.split('\n').map(row => row.replaceAll(' ', ' ').trimEnd()), option = row => /^\s*(?:❯\s*)?(\d)\.\s+(\S.*)$/.exec(row);
+  const picker = resumePicker(rows);
+  if (picker) return picker;
   // Some dialogs (/model's "Switch model?") draw no Esc footer; then the options end the screen and one is selected.
   const esc = rows.findLastIndex(row => /\bEsc to (?:cancel|exit)\b/i.test(row)), footer = esc >= 0 ? esc : rows.findLastIndex(row => row.trim()) + 1;
   const first = rows.findLastIndex((row, i) => i < footer && option(row)?.[1] === '1');
@@ -105,6 +107,23 @@ export function terminalDialog(screen = '') {
   // would be a new dialog and the request id the dashboard holds stale before anyone can answer.
   const details = rows.slice(top + 1, at).filter(row => row.trim() && !rule(row)).map(row => row.replace(/^\s*│\s?/, '').replace(/(\bautomatically\b.*?) in \d+:\d\d\b/i, '$1').trim()).join('\n').slice(0, 4000);
   return { question: question.slice(0, 300), details, options };
+}
+// /resume's session picker, which takes arrow keys, not numbers: "Resume session (1 of 50)", then a title row (❯ marks the
+// selected one, ↑/↓ the ends of the visible window) over a "3 minutes ago · main · 314MB" row each, down to its key hints.
+// The options are the visible sessions; `selected` is the ❯ one's index.
+function resumePicker(rows) {
+  const top = rows.findLastIndex(row => /^\s*Resume session \(\d+ of \d+\)/.test(row));
+  if (top < 0) return null;
+  const end = rows.findIndex((row, i) => i > top && /Enter to resume/.test(row)), options = [];
+  if (end < 0) return null;
+  let selected = -1;
+  for (let i = top + 1; i < end; i++) {
+    const title = /^\s*([❯↑↓])?\s+(\S.*)$/.exec(rows[i]), meta = /^\s+(\S.*\b(?:ago|now)\b.*·.*)$/.exec(rows[i + 1] || '');
+    if (!title || !meta) continue;
+    if (title[1] === '❯') selected = options.length;
+    options.push(`${title[2].trim()} · ${meta[1].trim()}`); i++;
+  }
+  return selected < 0 ? null : { question: rows[top].trim(), details: '', options, selected };
 }
 export const dialogKey = dialog => JSON.stringify([dialog.question, dialog.details, dialog.options]);
 // A captured screen's rows without what's drawn dim (SGR 2), which is how Claude draws its placeholder ('Try "…"').
@@ -255,7 +274,18 @@ export class ClaudeMessaging {
     const now = await this.dialog(record);
     if (!now || now.pane !== dialog.pane || dialogKey(now) !== dialogKey(dialog)) throw fail('That prompt is no longer showing. Check Claude’s terminal.', 409);
     if (!Number.isInteger(number) || number < 1 || number > now.options.length) throw fail('Invalid decision.');
+    if (now.selected !== undefined) return this.pick(record, now, number - 1);
     try { await this.tmux(['send-keys', '-t', now.pane, String(number)]); } catch { throw fail('Could not reach Claude’s tmux pane.', 503); }
+    return { ok: true };
+  }
+  // Moves a picker's ❯ onto the wanted row with arrow keys and presses Enter once the screen shows it there.
+  async pick(record, dialog, want) {
+    const steps = want - dialog.selected, target = dialog.options[want];
+    try {
+      if (steps) await this.tmux(['send-keys', '-t', dialog.pane, ...Array(Math.abs(steps)).fill(steps > 0 ? 'Down' : 'Up')]);
+      if (!await this.until(async () => { const now = await this.dialog(record); return now?.options[now.selected] === target; }, this.settleMs)) throw fail('Could not select that session. Check Claude’s terminal.', 409);
+      await this.tmux(['send-keys', '-t', dialog.pane, 'Enter']);
+    } catch (error) { throw error.status ? error : fail('Could not reach Claude’s tmux pane.', 503); }
     return { ok: true };
   }
   // Suggestions exist only in Claude's interactive screen, as dim text in an otherwise empty prompt.
