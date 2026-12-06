@@ -964,7 +964,8 @@ function renderSessionRequests(requests, session) {
       };
       box.append(form);
     } else if (request.actions?.length) {
-      const actions = el('div', 'decision-actions');
+      // More than three choices (a session picker, say) stack one per row, so long labels stay readable on a phone.
+      const actions = el('div', request.actions.length > 3 ? 'decision-actions list' : 'decision-actions');
       // Claude takes a reason with a denial; Enter in the field denies with it.
       const reason = request.denyMessage && el('input', 'deny-reason');
       const decide = value => respond(request, { decision: value, ...(value === 'decline' && reason?.value.trim() ? { message: reason.value.trim() } : {}) }, box, error);
