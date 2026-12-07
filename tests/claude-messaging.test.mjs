@@ -228,6 +228,12 @@ test('a new Codex takes its update prompt’s Update now and starts again; a sta
     assert.equal(await updateCodex('%9', { tmux: other.tmux, pollMs: 1, startMs: 20 }), false);
     assert.deepEqual(other.calls, []);
   }
+  // As Codex 0.172 starts: its prompt first, the dialog over it a moment later.
+  const screens = ['› Ask Codex to do anything', 'Update available · 0.172.0 → 0.174.0\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version', 'Updating Codex…', '🎉 Update ran successfully! Please restart Codex.\n$ '];
+  const late = { calls: [], at: 0 };
+  late.tmux = async args => { if (args[0] === 'capture-pane') return screens[Math.min(late.at++, screens.length - 1)]; late.calls.push(args.slice(3)); return ''; };
+  assert.equal(await updateCodex('%9', { tmux: late.tmux, pollMs: 1, command: 'codex --remote unix://' }), true);
+  assert.deepEqual(late.calls, [['Enter'], ['codex --remote unix://', 'Enter']]);
 });
 
 test('new agents open in the tmux session working in the project, never the server’s own', async () => {

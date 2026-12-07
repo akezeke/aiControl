@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { basename } from 'node:path';
 import { fail } from './requests.mjs';
-import { runTmux, trustMenu } from './claude-messaging.mjs';
+import { runTmux, trustMenu, codexUpdate, updateCodex } from './claude-messaging.mjs';
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 const names = { claude: 'Claude Code session', codex: 'Codex session' };
@@ -10,16 +10,18 @@ const names = { claude: 'Claude Code session', codex: 'Codex session' };
 // it registers the dashboard can't see it. So each new pane is watched until its agent is up. A trust question becomes a
 // request: Trust picks Yes in the pane, Exit closes the pane, and answering in the terminal works too. A launch with its
 // session id chosen up front (Claude's --session-id) also stands in as that session until the real one replaces it.
+// Codex's update dialog is spawnAgent's to answer (updateCodex); one still up after updateMs is stuck, so it becomes a
+// request too: Update runs the update and starts Codex again, Skip presses Esc.
 export class Launches {
-  #store; #tmux; #registered; #launches = new Map(); #stopped = false;
-  constructor(store, { tmux = runTmux, registered = () => false, pollMs = 1000, startMs = 120_000, keyMs = 150 } = {}) {
-    this.#store = store; this.#tmux = tmux; this.#registered = registered; this.pollMs = pollMs; this.startMs = startMs; this.keyMs = keyMs;
+  #store; #tmux; #registered; #update; #launches = new Map(); #stopped = false;
+  constructor(store, { tmux = runTmux, registered = () => false, update = updateCodex, pollMs = 1000, startMs = 120_000, keyMs = 150, updateMs = 25_000 } = {}) {
+    this.#store = store; this.#tmux = tmux; this.#registered = registered; this.#update = update; this.pollMs = pollMs; this.startMs = startMs; this.keyMs = keyMs; this.updateMs = updateMs;
   }
   get watching() { return this.#launches.size; }
   // `pane`, `session` and `window` are spawnAgent's result; `account` is the Claude account's label.
-  watch({ pane, session, window, provider, cwd, account = '', sessionId }) {
+  watch({ pane, session, window, provider, cwd, account = '', sessionId, command }) {
     const id = sessionId ? `${provider}:${sessionId}` : `${provider}:launch-${pane.replace(/\W/g, '')}`;
-    const launch = { id, nativeId: sessionId || '', pane, provider, cwd, account, place: [session, window].filter(Boolean).join(':'), startedAt: Date.now(), asking: false, sourceKey: `launch:${randomUUID()}` };
+    const launch = { id, nativeId: sessionId || '', pane, provider, cwd, account, command, place: [session, window].filter(Boolean).join(':'), startedAt: Date.now(), asking: false, sourceKey: `launch:${randomUUID()}` };
     this.#launches.set(launch.sourceKey, launch);
     this.#follow(launch).catch(() => {}).finally(() => { this.#store.removeSource(launch.sourceKey); this.#launches.delete(launch.sourceKey); });
   }
@@ -33,22 +35,29 @@ export class Launches {
   stop() { this.#stopped = true; }
   #screen(pane) { return this.#tmux(['capture-pane', '-p', '-J', '-t', pane]); }
   async #follow(launch) {
-    let until = Date.now() + this.startMs;
+    let until = Date.now() + this.startMs, updateSince = 0;
     while (!this.#stopped && !this.#registered(launch.id)) {
       // A closed pane (Exit, or closed in tmux) fails the capture, which ends the watch.
-      const menu = trustMenu(await this.#screen(launch.pane));
-      if (menu && !launch.asking) { launch.asking = true; this.#ask(launch); }
-      if (!menu && launch.asking) {
-        launch.asking = false; this.#store.removeSource(launch.sourceKey);
-        // Without an id there is nothing to wait for; with one, the agent gets its usual time to register.
-        if (!launch.nativeId) return;
-        until = Date.now() + this.startMs;
+      const screen = await this.#screen(launch.pane), update = launch.provider === 'codex' && codexUpdate(screen);
+      updateSince = update ? updateSince || Date.now() : 0;
+      // 'trust', the stuck update's versions, or false.
+      const question = trustMenu(screen) ? 'trust' : !!update && Date.now() - updateSince >= this.updateMs && update;
+      if (question !== launch.asking) {
+        if (launch.asking) { this.#store.removeSource(launch.sourceKey); until = Date.now() + this.startMs; }
+        launch.asking = question;
+        if (question) this.#ask(launch);
       }
-      if (!launch.asking && Date.now() > until) return;
+      if (!launch.asking && !updateSince && Date.now() > until) return;
       await sleep(this.pollMs);
     }
   }
   #ask(launch) {
+    if (launch.asking !== 'trust') return this.#store.add({ provider: launch.provider, sessionId: launch.id, kind: 'permission', title: 'Update Codex?', details: launch.asking, actions: [{ value: 'accept', label: 'Update' }, { value: 'decline', label: 'Skip' }] }, async ({ decision }) => {
+      if (!codexUpdate(await this.#screen(launch.pane).catch(() => ''))) throw fail('The update question was already answered.', 409);
+      if (decision === 'decline') { await this.#tmux(['send-keys', '-t', launch.pane, 'Escape']).catch(() => { throw fail('Could not answer in the terminal.', 503); }); return; }
+      // The update takes minutes, longer than the request may; it starts Codex again by itself.
+      this.#update(launch.pane, { tmux: this.#tmux, command: launch.command }).catch(() => {});
+    }, launch.sourceKey);
     this.#store.add({ provider: launch.provider, sessionId: launch.id, kind: 'permission', title: 'Trust this folder?', details: launch.cwd, actions: [{ value: 'accept', label: 'Trust' }, { value: 'decline', label: 'Exit' }] }, async ({ decision }) => {
       if (decision === 'decline') { await this.#tmux(['kill-pane', '-t', launch.pane]).catch(() => {}); return; }
       await this.#choose(launch.pane, 'yes').catch(e => { throw e.status ? e : fail('Could not answer in the terminal.', 503); });

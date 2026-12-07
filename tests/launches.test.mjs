@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { trustMenu } from '../server/claude-messaging.mjs';
+import { trustMenu, codexUpdate } from '../server/claude-messaging.mjs';
 import { Launches } from '../server/launches.mjs';
 import { RequestStore, mergeSessions } from '../server/requests.mjs';
 
@@ -90,6 +90,28 @@ test('Exit closes the agent’s pane; a question answered in the terminal leaves
   there.state.answer = 'Yes, I trust this folder';
   await until(() => !store.list().length && !other.list().length);
   other.stop();
+});
+
+test('a Codex stuck at its update dialog asks in the dashboard: Skip presses Esc, Update runs the update with the launch command', async () => {
+  const dialog = 'Update available · 0.172.0 → 0.174.0\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version\n  enter continue · esc skip';
+  assert.equal(codexUpdate(dialog), '0.172.0 → 0.174.0');
+  assert.equal(codexUpdate('Update available! 0.125.0 -> 0.166.0\n› 1. Update now\n  2. Skip'), '0.125.0 -> 0.166.0');
+  assert.equal(codexUpdate('› Ask Codex to do anything'), null);
+  for (const decision of ['decline', 'accept']) {
+    const store = new RequestStore(), keys = [], updates = []; let showing = true;
+    const tmux = async args => { if (args[0] === 'capture-pane') return showing ? dialog : '› Ask Codex to do anything'; keys.push(args[3]); if (args[3] === 'Escape') showing = false; return ''; };
+    const update = async (pane, options) => { updates.push([pane, options.command]); showing = false; };
+    const launches = new Launches(store, { tmux, update, pollMs: 1, updateMs: 20, startMs: 10 });
+    launches.watch({ ...claudeLaunch, provider: 'codex', sessionId: undefined, command: 'codex --remote unix://' });
+    await until(() => store.list().length);
+    const [request] = store.list();
+    assert.deepEqual([request.title, request.details, request.actions.map(action => action.label)], ['Update Codex?', '0.172.0 → 0.174.0', ['Update', 'Skip']]);
+    assert.equal(launches.list()[0].title, 'Codex session');
+    await store.respond(request.id, { decision });
+    assert.deepEqual(decision === 'decline' ? keys : updates, decision === 'decline' ? ['Escape'] : [['%7', 'codex --remote unix://']]);
+    await until(() => !launches.watching);
+    assert.equal(store.list().length, 0);
+  }
 });
 
 test('a Codex past any trust question never shows a stand-in, and watching ends', async () => {

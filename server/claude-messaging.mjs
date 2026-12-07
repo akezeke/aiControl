@@ -49,25 +49,37 @@ export async function spawnAgent(cwd, provider, { configDir = '', sessionId, mod
     if (args.length) command += ` ${args.join(' ')}`;
     await tmux(['send-keys', '-t', pane, command, 'Enter']);
     if (provider === 'codex') update(pane, { tmux, command }).catch(() => {});
-    return { session: name, pane, window: (await tmux(['display-message', '-p', '-t', pane, '#{window_index}']).catch(() => '')).trim() };
+    // A Codex launch keeps its command, so an update answered from the dashboard (launches.mjs) can start it again.
+    return { session: name, pane, window: (await tmux(['display-message', '-p', '-t', pane, '#{window_index}']).catch(() => '')).trim(), ...provider === 'codex' ? { command } : {} };
   } catch { throw fail('Could not open a tmux window.', 503); }
 }
+// Codex's startup update dialog ("Update available · 0.172.0 → 0.174.0", then "› 1. Update now"), as its versions, or null.
+export function codexUpdate(screen = '') {
+  const versions = /Update available\W*(\S+\s*(?:→|->)\s*\S+)/.exec(screen)?.[1];
+  return versions && /^\s*›?\s*1\.\s*Update now/m.test(screen) ? versions : null;
+}
 // The thread only loads past Codex's startup update prompt, so take its default, Update now; the update ends Codex, so
-// start it again once it reports success. A started Codex or any other question (trusting a folder) is left alone.
+// start it again once it reports success. Codex draws its prompt ("Ask Codex…") a moment before the dialog over it, so
+// only a trust question ends the wait early. One update per pane at a time, so Codex is never typed into Codex.
+const updating = new Set();
 export async function updateCodex(pane, { tmux = runTmux, command = 'codex', pollMs = 1000, startMs = 20_000, updateMs = 180_000 } = {}) {
-  const screen = () => tmux(['capture-pane', '-p', '-J', '-t', pane]).catch(() => '');
-  const wait = () => new Promise(resolve => setTimeout(resolve, pollMs));
-  for (const end = Date.now() + startMs; Date.now() < end; await wait()) {
-    const text = await screen();
-    if (/Ask Codex|Trust and continue/.test(text) || trustMenu(text)) return false;
-    if (!/Update available/.test(text) || !/›\s*1\.\s*Update now/.test(text)) continue;
-    await tmux(['send-keys', '-t', pane, 'Enter']);
-    for (const until = Date.now() + updateMs; Date.now() < until; await wait()) {
-      if (/Update ran successfully/.test(await screen())) { await tmux(['send-keys', '-t', pane, command, 'Enter']); return true; }
+  if (updating.has(pane)) return false;
+  updating.add(pane);
+  try {
+    const screen = () => tmux(['capture-pane', '-p', '-J', '-t', pane]).catch(() => '');
+    const wait = () => new Promise(resolve => setTimeout(resolve, pollMs));
+    for (const end = Date.now() + startMs; Date.now() < end; await wait()) {
+      const text = await screen();
+      if (/Trust and continue/.test(text) || trustMenu(text)) return false;
+      if (!codexUpdate(text) || !/›\s*1\.\s*Update now/.test(text)) continue;
+      await tmux(['send-keys', '-t', pane, 'Enter']);
+      for (const until = Date.now() + updateMs; Date.now() < until; await wait()) {
+        if (/Update ran successfully/.test(await screen())) { await tmux(['send-keys', '-t', pane, command, 'Enter']); return true; }
+      }
+      return false;
     }
     return false;
-  }
-  return false;
+  } finally { updating.delete(pane); }
 }
 // The question an agent asks before its first start in a folder its account hasn't trusted (Claude takes a trusted parent
 // folder's word; Codex asks per git repository), as { yes, no, selected } menu rows, or null. Ink breaks the question
