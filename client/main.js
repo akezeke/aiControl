@@ -834,7 +834,7 @@ const shotColumns = (() => { try { return JSON.parse(localStorage.getItem(shotCo
 function applyShotColumns(region, id) { const value = shotColumns[id] || ''; if (value) region.dataset.shots = value; else delete region.dataset.shots; region.style.setProperty('--shot-cols', value); }
 function shotColumnsSelect(id) {
   const wrap = el('label', 'shot-columns'), select = el('select', 'effort-select'); wrap.title = 'Screenshots per row'; select.setAttribute('aria-label', 'Screenshots per row');
-  for (const [value, label] of [['', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['0', 'Off']]) { const option = el('option', '', label); option.value = value; select.append(option); }
+  for (const value of ['', ...'12345678', '0']) { const option = el('option', '', value === '' ? 'Auto' : value === '0' ? 'Off' : value); option.value = value; select.append(option); }
   select.value = shotColumns[id] || '';
   select.onchange = () => {
     // ponytail: one entry per session ever changed back from Auto; prune if that ever matters.

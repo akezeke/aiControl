@@ -5,8 +5,12 @@
 /* A session's screenshots per row (main.js shotColumns); wide screens keep the gallery and small traces, so the picker hides there. */
 .shot-columns { display: flex; align-items: center; gap: 2px; }
 @media (max-width: 999px) {
+  #recent-messages .history-shots { grid-template-columns: repeat(auto-fill, minmax(min(80px, 100%), 1fr)); }
   #recent-messages[data-shots] .history-shots { grid-template-columns: repeat(var(--shot-cols), minmax(0, 1fr)); }
-  #recent-messages[data-shots] .history-shot { height: auto; aspect-ratio: 16 / 10; }
+  #recent-messages .history-shot { height: auto; aspect-ratio: 16 / 10; }
+  /* Six or more to a row leaves no room for theme frames. */
+  #recent-messages:is([data-shots="6"], [data-shots="7"], [data-shots="8"]) .history-shots { gap: 4px; }
+  #recent-messages:is([data-shots="6"], [data-shots="7"], [data-shots="8"]) .history-shot { padding: 0; border-width: 1px; }
   #recent-messages[data-shots="0"] .history-shots { display: none; }
 }
 @media (min-width: 1000px) { .shot-columns { display: none; } }
