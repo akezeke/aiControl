@@ -796,7 +796,7 @@ function renderPanel() {
     markSeen(session.id);
     panel.replaceChildren(); panel.dataset.sessionId = session.id; delete panel.dataset.view; panel.classList.remove('feed-panel'); panel.classList.add('chat-panel'); revealPanel();
     const header = el('header', 'chat-header');
-    const recent = el('section', 'recent-messages'); recent.id = 'recent-messages';
+    const recent = el('section', 'recent-messages'); recent.id = 'recent-messages'; applyShotColumns(recent, session.id);
     const requests = el('div', 'chat-requests'); requests.setAttribute('aria-label', 'Pending questions and permissions');
     const composer = el('section', 'message-composer'); composer.id = 'message-composer';
     const body = el('div', 'chat-body'), conversation = el('div', 'chat-conversation');
@@ -810,7 +810,7 @@ function renderPanel() {
   const signature = JSON.stringify([session.id, session.status, !!session.requests?.length, session.title, session.project, session.cwd, session.model, session.control, !!state.error, session.effort, session.effortPending, pendingEffort.get(session.id), session.efforts, session.messaging,
     session.permissionMode, reviewerState, session.context, compacting(session), session.branch, session.lastTurnMs, session.cost, session.goal, session.plan, nextWaiting(session.id)?.id, hireSignature(session.cwd),
     lastObservedActivity(session), Math.floor(Date.now() / 60000), workflow.saved.preferences.quietMinutes, workflow.meta(session), state.snapshot.overlaps]);
-  const settingsActive = panel.querySelector('.agent-settings[data-busy]') || (panel.dataset.reviewerState === reviewerState && panel.querySelector('.agent-settings:focus-within'));
+  const settingsActive = panel.querySelector('.agent-settings[data-busy], .shot-columns select:focus') || (panel.dataset.reviewerState === reviewerState && panel.querySelector('.agent-settings:focus-within'));
   if (signature !== panelSignature && (!settingsActive || state.error)) {
     panelSignature = signature; panel.dataset.reviewerState = reviewerState;
     renderSessionHeader(panel.querySelector('.chat-header'), session);
@@ -828,6 +828,22 @@ function renderPanel() {
   dressTheme();
 }
 
+// Screenshots per row in one session's chat on narrow screens ('0' hides them); chat.css reads the history's data-shots.
+const shotColumnsKey = 'ai-control-shot-columns';
+const shotColumns = (() => { try { return JSON.parse(localStorage.getItem(shotColumnsKey) || '{}'); } catch { return {}; } })();
+function applyShotColumns(region, id) { const value = shotColumns[id] || ''; if (value) region.dataset.shots = value; else delete region.dataset.shots; region.style.setProperty('--shot-cols', value); }
+function shotColumnsSelect(id) {
+  const wrap = el('label', 'shot-columns'), select = el('select', 'effort-select'); wrap.title = 'Screenshots per row'; select.setAttribute('aria-label', 'Screenshots per row');
+  for (const [value, label] of [['', 'Auto'], ['1', '1'], ['2', '2'], ['3', '3'], ['4', '4'], ['0', 'Off']]) { const option = el('option', '', label); option.value = value; select.append(option); }
+  select.value = shotColumns[id] || '';
+  select.onchange = () => {
+    // ponytail: one entry per session ever changed back from Auto; prune if that ever matters.
+    if (select.value) shotColumns[id] = select.value; else delete shotColumns[id];
+    try { localStorage.setItem(shotColumnsKey, JSON.stringify(shotColumns)); } catch { /* per tab only */ }
+    const region = document.querySelector('#panel #recent-messages'); if (region) applyShotColumns(region, id);
+  };
+  wrap.append(icon('image'), select); return wrap;
+}
 // Triage: the next session waiting for you, in overview order.
 function nextWaiting(currentId) { return reviewQueue(state.snapshot?.sessions || [], currentId).next; }
 function openNext() { const next = nextWaiting(state.selected); if (!next) return; if (state.selected && state.selected !== 'feed') navigation.open(next.id, { replace: true }); else openPanel(next.id); }
@@ -841,7 +857,7 @@ function renderSessionHeader(header, session) {
   const stuck = session.provider === 'claude' && needsInput(session) && !session.requests?.length;
   if ((session.status === 'idle' || session.asks || stuck) && !session.parentId && session.messaging?.fire) { const fire = button('Fire', 'quiet-button stop-button fire-button', () => fireSession(session, fire), 'exit'); fire.title = session.provider === 'codex' ? 'End and archive this session and its subagents; history remains resumable (refused while work is running or queued)' : session.provider === 'opencode' ? 'Archive this idle session and its subagents; keep history and the terminal open (refused while work is running or queued)' : `End this session with ${session.messaging.via === 'tmux' ? '/exit' : 'SIGTERM'} (refused while anything is still running)`; fire.disabled = !!state.error; actions.append(fire); }
   if ((session.status === 'idle' || session.asks) && !session.parentId && session.messaging?.clear) { const clear = button('Clear', 'quiet-button clear-button', () => clearSession(session, clear), 'eraser'); clear.title = 'Start over with /clear'; clear.disabled = !!state.error; actions.append(clear); }
-  actions.append(themeMenu(), badge(session.status)); const back = button('Back', 'quiet-button back-button', closePanel, 'back'); back.title = 'Back to sessions'; head.append(back, actions); header.append(head);
+  actions.append(shotColumnsSelect(session.id), themeMenu(), badge(session.status)); const back = button('Back', 'quiet-button back-button', closePanel, 'back'); back.title = 'Back to sessions'; head.append(back, actions); header.append(head);
   const identity = el('div', 'agent-identity'), portrait = el('span', `agent-mark ${session.provider}`);
   portrait.append(providerIcon(session.provider)); portrait.setAttribute('aria-hidden', 'true');
   const heading = el('div', 'agent-heading'), title = el('h2', 'panel-title', workflow.title(session)); title.title = session.originalTitle || session.title;

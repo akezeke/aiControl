@@ -2,6 +2,14 @@
 .chat-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .chat-conversation { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .chat-images { display: none; }
+/* A session's screenshots per row (main.js shotColumns); wide screens keep the gallery and small traces, so the picker hides there. */
+.shot-columns { display: flex; align-items: center; gap: 2px; }
+@media (max-width: 999px) {
+  #recent-messages[data-shots] .history-shots { grid-template-columns: repeat(var(--shot-cols), minmax(0, 1fr)); }
+  #recent-messages[data-shots] .history-shot { height: auto; aspect-ratio: 16 / 10; }
+  #recent-messages[data-shots="0"] .history-shots { display: none; }
+}
+@media (min-width: 1000px) { .shot-columns { display: none; } }
 :root .recent-message.thinking { background: color-mix(in srgb, var(--accent) 5%, var(--panel)); border-inline-start: 3px solid color-mix(in srgb, var(--accent) 45%, var(--line)); }
 .recent-message.thinking .message-meta strong { color: var(--accent); }
 .recent-message.thinking .message-meta strong::before { content: '◌'; margin-right: 6px; }
