@@ -3,7 +3,9 @@
 .chat-conversation { display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 0; }
 .chat-images { display: none; }
 /* A session's screenshots per row (main.js shotColumns); wide screens keep the gallery and small traces, so the picker hides there. */
+.status-stack { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .shot-columns { display: flex; align-items: center; gap: 2px; }
+.status-stack .shot-columns select { min-height: 30px; }
 @media (max-width: 999px) {
   #recent-messages .history-shots { grid-template-columns: repeat(auto-fill, minmax(min(80px, 100%), 1fr)); }
   #recent-messages[data-shots] .history-shots { grid-template-columns: repeat(var(--shot-cols), minmax(0, 1fr)); }
