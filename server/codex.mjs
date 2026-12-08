@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import { fail, slashCommand } from './requests.mjs';
 import { codexMessage, messageLimit, recentMessages, textContent, planSteps } from './messages.mjs';
-import { UsagePoller, codexUsageWindows } from './usage.mjs';
+import { UsagePoller, codexUsageWindows, codexImageLimit } from './usage.mjs';
 import { itemDocuments, readableDocuments, readDocument } from './documents.mjs';
 import { CodexImages } from './codex-images.mjs';
 import { fireCodex } from './codex-fire.mjs';
@@ -103,7 +103,7 @@ export class CodexAdapter {
   constructor(store, { socketPath = codexSocketPath(), createSocket = connectCodexSocket, log = console.warn, retryDelayMs = 5000, rpcTimeoutMs = 10_000 } = {}) {
     this.store = store; this.socketPath = socketPath; this.createSocket = createSocket; this.log = log;
     this.retryDelayMs = retryDelayMs; this.rpcTimeoutMs = rpcTimeoutMs;
-    this.usage = new UsagePoller('codex', 'Codex', async () => codexUsageWindows(await this.rpc('account/rateLimits/read', undefined, { closeOnTimeout: false })));
+    this.usage = new UsagePoller('codex', 'Codex', async () => codexUsageWindows(await this.rpc('account/rateLimits/read', undefined, { closeOnTimeout: false }), this.imagesResetAt));
   }
   start() { if (this.stopped === false) return; this.stopped = false; this.connect(); }
   async connect() {
@@ -243,7 +243,7 @@ export class CodexAdapter {
       const page = await this.rpc('thread/items/list', { threadId, limit: 10, sortDirection: 'desc', ...(cursor ? { cursor } : {}) });
       if (this.connection !== connection) return null;
       for (const entry of page.data) {
-        this.images.remember(threadId, entry, this.sessions.get(threadId)?.cwd);
+        this.images.remember(threadId, entry, this.sessions.get(threadId)?.cwd); this.noteImageLimit(entry.item);
         const value = codexMessage(entry); if (value) { messages.push(value); if (!value.tool) texts++; }
       }
       cursor = page.nextCursor; more = !!cursor; if (!cursor) break;
@@ -592,7 +592,7 @@ export class CodexAdapter {
     }
     const p = message.params ?? {};
     if (message.method === 'thread/archived') { this.forgetArchived(p.threadId); return; }
-    if (message.method === 'account/updated') { this.usage.reset(); if (this.connected) this.usage.start(); }
+    if (message.method === 'account/updated') { this.imagesResetAt = null; this.usage.reset(); if (this.connected) this.usage.start(); }
     if (message.method === 'serverRequest/resolved') {
       const key = `codex:${JSON.stringify(p.requestId)}`;
       this.store.removeSource(key); this.resolutions.get(key)?.resolve(); this.resolutions.delete(key); return;
@@ -629,6 +629,7 @@ export class CodexAdapter {
     if (message.method === 'item/completed') {
       const session = this.sessions.get(p.threadId), value = p.item && codexMessage({ item: p.item, completedAtMs: Date.now() });
       if (session && p.item) this.images.remember(p.threadId, p.item, session.cwd);
+      this.noteImageLimit(p.item);
       if (session && value) { session.messages = recentMessages([...session.messages.filter(m => m.id !== value.id), value]); session.messagesState = 'ready'; session.updatedAt = Date.now(); }
       if (session && p.item?.type === 'contextCompaction' && session.activity === 'compacting') { session.activity = ''; session.detail = ''; }
     }
@@ -646,6 +647,10 @@ export class CodexAdapter {
         });
       }, sourceKey);
     }
+  }
+  noteImageLimit(item) {
+    const resetsAt = codexImageLimit(item);
+    if (resetsAt > Date.now() && resetsAt !== this.imagesResetAt) { this.imagesResetAt = resetsAt; this.usage.refresh(); }
   }
   list() {
     return [...this.sessions.values()].map(({ nextEffort, ...session }) => {

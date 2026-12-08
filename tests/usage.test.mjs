@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UsagePoller, usageRefreshMs, codexUsageWindows, claudeUsageWindows, claudeUsageReader } from '../server/usage.mjs';
+import { UsagePoller, usageRefreshMs, codexUsageWindows, codexImageLimit, claudeUsageWindows, claudeUsageReader } from '../server/usage.mjs';
 import { usageWindowView, usageUpdatedText, spendView } from '../client/usage-presentation.js';
 
 const now = Date.parse('2026-10-27T12:00:00Z');
@@ -20,6 +20,16 @@ test('Codex prefers all metered buckets over the duplicate legacy bucket, with r
   assert.deepEqual(codexUsageWindows({ rateLimits: { primary: { usedPercent: null }, secondary: { usedPercent: -1 } } }), []);
   assert.equal(codexUsageWindows({ rateLimits: { primary: { usedPercent: 10, windowDurationMins: null } } })[0].label, 'Primary window');
   assert.throws(() => codexUsageWindows({}), /did not return/);
+});
+
+test('a Codex image that hit its daily limit shows that limit as used up until it resets', () => {
+  const item = { type: 'imageGeneration', status: 'failed', failure: { type: 'usageLimitExceeded', limitId: 'imagegen_premium', resetsAt: now / 1000 + 3600 } };
+  assert.equal(codexImageLimit(item), now + 3600_000);
+  assert.equal(codexImageLimit({ ...item, failure: { type: 'other' } }), null);
+  assert.equal(codexImageLimit({ type: 'agentMessage' }), null);
+  const data = { rateLimits: { primary: { usedPercent: 0, windowDurationMins: 10080, resetsAt: null } } };
+  assert.deepEqual(codexUsageWindows(data, now + 3600_000, now).map(w => [w.label, w.scope, w.usedPercent]), [['Weekly', '', 0], ['1-day', 'Images', 100]]);
+  assert.equal(codexUsageWindows(data, now, now).length, 1);
 });
 
 test('Claude percentages are not multiplied again, and absent windows are not presented as zero', () => {

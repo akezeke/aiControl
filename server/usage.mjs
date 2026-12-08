@@ -14,16 +14,22 @@ function windowLabel(minutes, fallback) {
   return minutes > 0 ? `${minutes}-minute` : fallback;
 }
 
-export function codexUsageWindows(data) {
+// Codex's image tool has a daily allowance that account/rateLimits/read leaves out. Codex only reports it on an
+// image that fails with usageLimitExceeded, so it shows as used up from then until it resets.
+export const codexImageLimit = item => item?.type === 'imageGeneration' && item.failure?.type === 'usageLimitExceeded' ? timestamp(item.failure.resetsAt * 1000) : null;
+
+export function codexUsageWindows(data, imagesResetAt = null, now = Date.now()) {
   if (!data || (!data.rateLimits && !data.rateLimitsByLimitId)) throw unavailable('Codex did not return usage limits.');
   const buckets = data.rateLimitsByLimitId && Object.keys(data.rateLimitsByLimitId).length
     ? Object.entries(data.rateLimitsByLimitId) : [[data.rateLimits?.limitId || 'codex', data.rateLimits]];
-  return buckets.flatMap(([id, bucket]) => ['primary', 'secondary'].flatMap(key => {
+  return [...buckets.flatMap(([id, bucket]) => ['primary', 'secondary'].flatMap(key => {
     const window = bucket?.[key];
     if (!percent(window?.usedPercent)) return [];
     const scope = id === 'codex' ? '' : bucket.limitName || id;
     return [{ id: `${id}:${key}`, label: windowLabel(window.windowDurationMins, key === 'primary' ? 'Primary window' : 'Secondary window'), scope, usedPercent: window.usedPercent, resetsAt: timestamp(window.resetsAt * 1000) }];
-  }));
+  })),
+  // ponytail: the failure carries no window length; 1-day is what its 429 said (limit_window_minutes 1440, Dec 2026).
+  ...imagesResetAt > now ? [{ id: 'codex:images', label: '1-day', scope: 'Images', usedPercent: 100, resetsAt: imagesResetAt }] : []];
 }
 
 export function claudeUsageWindows(data) {
