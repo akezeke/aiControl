@@ -243,7 +243,7 @@ export class CodexAdapter {
       const page = await this.rpc('thread/items/list', { threadId, limit: 10, sortDirection: 'desc', ...(cursor ? { cursor } : {}) });
       if (this.connection !== connection) return null;
       for (const entry of page.data) {
-        this.images.remember(threadId, entry, this.sessions.get(threadId)?.cwd); this.noteImageLimit(entry.item);
+        this.images.remember(threadId, entry, this.sessions.get(threadId)?.cwd); this.noteImageLimit(codexImageLimit(entry.item));
         const value = codexMessage(entry); if (value) { messages.push(value); if (!value.tool) texts++; }
       }
       cursor = page.nextCursor; more = !!cursor; if (!cursor) break;
@@ -629,7 +629,7 @@ export class CodexAdapter {
     if (message.method === 'item/completed') {
       const session = this.sessions.get(p.threadId), value = p.item && codexMessage({ item: p.item, completedAtMs: Date.now() });
       if (session && p.item) this.images.remember(p.threadId, p.item, session.cwd);
-      this.noteImageLimit(p.item);
+      this.noteImageLimit(codexImageLimit(p.item));
       if (session && value) { session.messages = recentMessages([...session.messages.filter(m => m.id !== value.id), value]); session.messagesState = 'ready'; session.updatedAt = Date.now(); }
       if (session && p.item?.type === 'contextCompaction' && session.activity === 'compacting') { session.activity = ''; session.detail = ''; }
     }
@@ -648,8 +648,7 @@ export class CodexAdapter {
       }, sourceKey);
     }
   }
-  noteImageLimit(item) {
-    const resetsAt = codexImageLimit(item);
+  noteImageLimit(resetsAt) {
     if (resetsAt > Date.now() && resetsAt !== this.imagesResetAt) { this.imagesResetAt = resetsAt; this.usage.refresh(); }
   }
   list() {

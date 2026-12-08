@@ -55,6 +55,14 @@ test('compacting shows as working until the summary is in, then /compact waits a
   send('SessionStart', { source: 'compact' }); assert.deepEqual(now(), ['working', undefined]);
 });
 
+test('a Claude tool call that ran codex exec into its image limit reports when the limit resets', () => {
+  const seen = [], adapter = new ClaudeAdapter(new RequestStore(), '/unused.sock', { onCodexImageLimit: at => seen.push(at) });
+  const send = tool_response => { const socket = new HookSocket(); adapter.accept(socket); socket.emit('data', Buffer.from(JSON.stringify({ pid: 1, event: { session_id: 'images', cwd: '/w', hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: 'codex exec' }, tool_response } }) + '\n')); };
+  send({ stdout: 'done', stderr: "2026-12-07T23:31:56.905783Z ERROR codex_core::tools::router: error=image generation failed: http 429 Too Many Requests: Some(\"{\\\"error\\\":{\\\"type\\\":\\\"usage_limit_reached\\\",\\\"message\\\":\\\"The usage limit has been reached\\\",\\\"plan_type\\\":\\\"self_serve_business_prolite\\\",\\\"resets_at\\\":1796743169,\\\"eligible_promo\\\":null,\\\"limit_window_minutes\\\":1440,\\\"resets_in_seconds\\\":56853}}\")" });
+  send({ stdout: 'usage_limit_reached is mentioned here', stderr: '' });
+  assert.deepEqual(seen, [1796743169000]);
+});
+
 test('a parallel tool completing does not clear unrelated Claude permissions', async t => {
   const store = new RequestStore();
   const adapter = new ClaudeAdapter(store, '/unused.sock', { sessionsDir: '/does-not-exist', alive: async () => true });

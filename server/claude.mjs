@@ -10,6 +10,7 @@ import { TranscriptDocuments, readableDocuments, readDocument } from './document
 import { ClaudeMessaging, claudeEfforts, dialogKey } from './claude-messaging.mjs';
 import { claudeModels } from './claude-models.mjs';
 import { processMatches } from './processes.mjs';
+import { codexImageLimitText } from './usage.mjs';
 export { processMatches } from './processes.mjs';
 
 // Must match the PermissionRequest hook timeout in scripts/install-hooks.mjs.
@@ -68,7 +69,7 @@ export class ClaudeAdapter {
   clearPollMs = 200;
   connected = false;
   detail = 'Discovering local Claude Code sessions…';
-  constructor(store, socketPath, { sessionsDir = join(homedir(), '.claude/sessions'), projectsDir = join(homedir(), '.claude/projects'), accounts = [{ label: '', sessionsDir, projectsDir }], alive = processMatches, messaging } = {}) { this.store = store; this.socketPath = socketPath; this.accounts = accounts; this.transcripts = new TranscriptReader(accounts.map(account => account.projectsDir)); this.images = new TranscriptImages();
+  constructor(store, socketPath, { sessionsDir = join(homedir(), '.claude/sessions'), projectsDir = join(homedir(), '.claude/projects'), accounts = [{ label: '', sessionsDir, projectsDir }], alive = processMatches, messaging, onCodexImageLimit = () => {} } = {}) { this.store = store; this.onCodexImageLimit = onCodexImageLimit; this.socketPath = socketPath; this.accounts = accounts; this.transcripts = new TranscriptReader(accounts.map(account => account.projectsDir)); this.images = new TranscriptImages();
   this.documents = new TranscriptDocuments(); this.agentTitles = new Map(); this.alive = alive; this.messaging = messaging || new ClaudeMessaging({ alive }); }
   async start() {
     // The tmux/start guard prevents duplicate servers; only remove our stale socket.
@@ -193,6 +194,8 @@ export class ClaudeAdapter {
         const envelope = JSON.parse(data.slice(0, data.indexOf('\n')));
         const e = envelope.event;
         if (!e || typeof e.session_id !== 'string' || typeof e.cwd !== 'string') throw new Error('Invalid event');
+        // A tool call that ran `codex exec` (or read its log) is the only place its image limit shows.
+        if (e.hook_event_name?.startsWith('PostToolUse') && data.includes('usage_limit_reached')) { const at = codexImageLimitText(data); if (at) this.onCodexImageLimit(at); }
         // Subagent hooks only mark the subagent; the parent's state is unchanged.
         if (['SubagentStart', 'SubagentStop'].includes(e.hook_event_name)) {
           if (typeof e.agent_id === 'string') { this.stoppedAgents[e.hook_event_name === 'SubagentStop' ? 'add' : 'delete'](e.agent_id); if (this.stoppedAgents.size > 500) this.stoppedAgents.delete(this.stoppedAgents.values().next().value); }

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UsagePoller, usageRefreshMs, codexUsageWindows, codexImageLimit, claudeUsageWindows, claudeUsageReader } from '../server/usage.mjs';
+import { UsagePoller, usageRefreshMs, codexUsageWindows, codexImageLimit, codexImageLimitText, claudeUsageWindows, claudeUsageReader } from '../server/usage.mjs';
 import { usageWindowView, usageUpdatedText, spendView } from '../client/usage-presentation.js';
 
 const now = Date.parse('2026-10-27T12:00:00Z');
@@ -30,6 +30,15 @@ test('a Codex image that hit its daily limit shows that limit as used up until i
   const data = { rateLimits: { primary: { usedPercent: 0, windowDurationMins: 10080, resetsAt: null } } };
   assert.deepEqual(codexUsageWindows(data, now + 3600_000, now).map(w => [w.label, w.scope, w.usedPercent]), [['Weekly', '', 0], ['1-day', 'Images', 100]]);
   assert.equal(codexUsageWindows(data, now, now).length, 1);
+});
+
+test('codex exec output names the image limit and its reset, however often its JSON was escaped', () => {
+  const line = "2026-12-07T23:31:56.905783Z ERROR codex_core::tools::router: error=image generation failed: http 429 Too Many Requests: Some(\"{\\\"error\\\":{\\\"type\\\":\\\"usage_limit_reached\\\",\\\"message\\\":\\\"The usage limit has been reached\\\",\\\"plan_type\\\":\\\"self_serve_business_prolite\\\",\\\"resets_at\\\":1796743169,\\\"eligible_promo\\\":null,\\\"limit_window_minutes\\\":1440,\\\"resets_in_seconds\\\":56853}}\")";
+  assert.equal(codexImageLimitText(line), 1796743169000);
+  assert.equal(codexImageLimitText(JSON.stringify({ stderr: line })), 1796743169000);
+  assert.equal(codexImageLimitText(JSON.stringify(JSON.stringify({ stderr: line }))), 1796743169000);
+  assert.equal(codexImageLimitText(line.replace('image generation failed', 'turn failed')), null);
+  assert.equal(codexImageLimitText('usage_limit_reached'), null);
 });
 
 test('Claude percentages are not multiplied again, and absent windows are not presented as zero', () => {

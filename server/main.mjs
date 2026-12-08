@@ -53,7 +53,7 @@ export async function startServer({ host, hostname, tls = null }) {
   const accounts = claudeAccounts();
   // ponytail: read once at start, like reviewFlag; Code Mode turned on later shows after npm restart.
   const codeMode = claudeCodeMode(accounts);
-  const claude = new ClaudeAdapter(store, hookSocket, { accounts });
+  const claude = new ClaudeAdapter(store, hookSocket, { accounts, onCodexImageLimit: at => codex.noteImageLimit(at) });
   const launches = new Launches(store, { registered: id => claude.list().some(session => session.id === id) });
   const opencode = new OpenCodeAdapter(store, readSettings().opencode);
   const defaults = new AgentDefaults();

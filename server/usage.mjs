@@ -17,6 +17,8 @@ function windowLabel(minutes, fallback) {
 // Codex's image tool has a daily allowance that account/rateLimits/read leaves out. Codex only reports it on an
 // image that fails with usageLimitExceeded, so it shows as used up from then until it resets.
 export const codexImageLimit = item => item?.type === 'imageGeneration' && item.failure?.type === 'usageLimitExceeded' ? timestamp(item.failure.resetsAt * 1000) : null;
+// The same limit as `codex exec` prints it, in text a Claude tool call returned (its JSON escaped once or more).
+export const codexImageLimitText = text => timestamp(Number(/image generation failed: http 429[^]{0,300}?usage_limit_reached[^]{0,400}?resets_at\W{1,12}(\d{9,11})/.exec(text)?.[1]) * 1000);
 
 export function codexUsageWindows(data, imagesResetAt = null, now = Date.now()) {
   if (!data || (!data.rateLimits && !data.rateLimitsByLimitId)) throw unavailable('Codex did not return usage limits.');
