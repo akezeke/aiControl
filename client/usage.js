@@ -3,7 +3,7 @@ import { usageWindowView, usageUpdatedText, costPeriodView } from './usage-prese
 import { renderPower } from './theme-console.js';
 import { providerIcon } from './provider-icons.js';
 import { renderSpend, renderSpendRow } from './spend.js';
-import { renderUsageSummary } from './usage-summary.js';
+import { renderUsageSummary, imageIcon } from './usage-summary.js';
 
 const node = (tag, className, text) => {
   const element = document.createElement(tag); element.className = className;
@@ -41,9 +41,11 @@ export function usageAccounts(accounts, { now = Date.now(), disconnected = false
     }
     for (const window of account.windows || []) {
       const view = usageWindowView(window, now);
-      const cell = node('div', `usage-window ${view.tone}${view.expired ? ' usage-expired' : ''}${window.scope || view.shortLabel.length > 3 ? ' usage-wide' : ''}${view.pace >= 100 && window.usedPercent < 100 ? ' usage-pace' : ''}`);
+      const images = window.id === 'codex:images';
+      const cell = node('div', `usage-window ${view.tone}${view.expired ? ' usage-expired' : ''}${(window.scope && !images) || view.shortLabel.length > 3 ? ' usage-wide' : ''}${view.pace >= 100 && window.usedPercent < 100 ? ' usage-pace' : ''}`);
       const label = `${window.label}${window.scope ? ` · ${window.scope}` : ''}`;
-      const shortLabel = node('span', 'usage-label', `${view.shortLabel}${window.scope ? `·${window.scope}` : ''}`);
+      const shortLabel = node('span', 'usage-label', images ? null : `${view.shortLabel}${window.scope ? `·${window.scope}` : ''}`);
+      if (images) shortLabel.append(imageIcon());
       shortLabel.title = label;
       const meter = node('progress', 'usage-meter'); meter.max = 100; meter.value = view.barPercent;
       meter.setAttribute('aria-label', `${account.name}, ${label}: ${view.percentText} used${stale || view.expired ? ', last known' : ''}`);

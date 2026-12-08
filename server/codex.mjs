@@ -3,7 +3,7 @@ import { basename, join } from 'node:path';
 import { homedir } from 'node:os';
 import { fail, slashCommand } from './requests.mjs';
 import { codexMessage, messageLimit, recentMessages, textContent, planSteps } from './messages.mjs';
-import { UsagePoller, codexUsageWindows, codexImageLimit } from './usage.mjs';
+import { UsagePoller, CodexImageCount, codexUsageWindows, codexImageLimit } from './usage.mjs';
 import { itemDocuments, readableDocuments, readDocument } from './documents.mjs';
 import { CodexImages } from './codex-images.mjs';
 import { fireCodex } from './codex-fire.mjs';
@@ -100,12 +100,12 @@ export class CodexAdapter {
   connected = false;
   detail = 'Connecting to the local Codex app-server…';
   serial = 0;
-  constructor(store, { socketPath = codexSocketPath(), createSocket = connectCodexSocket, log = console.warn, retryDelayMs = 5000, rpcTimeoutMs = 10_000 } = {}) {
-    this.store = store; this.socketPath = socketPath; this.createSocket = createSocket; this.log = log;
+  constructor(store, { socketPath = codexSocketPath(), createSocket = connectCodexSocket, log = console.warn, retryDelayMs = 5000, rpcTimeoutMs = 10_000, imageCount = new CodexImageCount() } = {}) {
+    this.store = store; this.imageCount = imageCount; this.socketPath = socketPath; this.createSocket = createSocket; this.log = log;
     this.retryDelayMs = retryDelayMs; this.rpcTimeoutMs = rpcTimeoutMs;
-    this.usage = new UsagePoller('codex', 'Codex', async () => codexUsageWindows(await this.rpc('account/rateLimits/read', undefined, { closeOnTimeout: false }), this.imagesResetAt));
+    this.usage = new UsagePoller('codex', 'Codex', async () => codexUsageWindows(await this.rpc('account/rateLimits/read', undefined, { closeOnTimeout: false }), this.imageCount.window()));
   }
-  start() { if (this.stopped === false) return; this.stopped = false; this.connect(); }
+  start() { if (this.stopped === false) return; this.stopped = false; this.imageCount.watch(() => this.usage.refresh()); this.connect(); }
   async connect() {
     if (this.stopped || this.connection) return;
     clearTimeout(this.retry);
@@ -592,7 +592,7 @@ export class CodexAdapter {
     }
     const p = message.params ?? {};
     if (message.method === 'thread/archived') { this.forgetArchived(p.threadId); return; }
-    if (message.method === 'account/updated') { this.imagesResetAt = null; this.usage.reset(); if (this.connected) this.usage.start(); }
+    if (message.method === 'account/updated') { this.usage.reset(); if (this.connected) this.usage.start(); }
     if (message.method === 'serverRequest/resolved') {
       const key = `codex:${JSON.stringify(p.requestId)}`;
       this.store.removeSource(key); this.resolutions.get(key)?.resolve(); this.resolutions.delete(key); return;
@@ -649,7 +649,7 @@ export class CodexAdapter {
     }
   }
   noteImageLimit(resetsAt) {
-    if (resetsAt > Date.now() && resetsAt !== this.imagesResetAt) { this.imagesResetAt = resetsAt; this.usage.refresh(); }
+    if (this.imageCount.hit(resetsAt)) this.usage.refresh();
   }
   list() {
     return [...this.sessions.values()].map(({ nextEffort, ...session }) => {
@@ -658,5 +658,5 @@ export class CodexAdapter {
       return { ...session, ...(nextEffort ? { effortPending: true } : {}), messaging: { send, images: send, model: send, approvalsReviewer: joined && !session.parentId && !!session.approvalsReviewer, fire: send && !session.parentId, queue: joined && session.queueAvailable, interrupt: joined, effort: send && session.efforts.length > 0 } };
     });
   }
-  stop() { this.stopped = true; clearTimeout(this.retry); clearInterval(this.timer); this.connection?.close(); }
+  stop() { this.stopped = true; this.imageCount.close(); clearTimeout(this.retry); clearInterval(this.timer); this.connection?.close(); }
 }

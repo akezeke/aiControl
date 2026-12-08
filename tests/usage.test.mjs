@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, writeFile, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UsagePoller, usageRefreshMs, codexUsageWindows, codexImageLimit, codexImageLimitText, claudeUsageWindows, claudeUsageReader } from '../server/usage.mjs';
+import { UsagePoller, usageRefreshMs, CodexImageCount, codexUsageWindows, codexImageLimit, codexImageLimitText, claudeUsageWindows, claudeUsageReader } from '../server/usage.mjs';
 import { usageWindowView, usageUpdatedText, spendView } from '../client/usage-presentation.js';
 
 const now = Date.parse('2026-10-27T12:00:00Z');
@@ -22,14 +22,28 @@ test('Codex prefers all metered buckets over the duplicate legacy bucket, with r
   assert.throws(() => codexUsageWindows({}), /did not return/);
 });
 
-test('a Codex image that hit its daily limit shows that limit as used up until it resets', () => {
+test('Codex images count against a daily allowance learned when one hits the limit, in 24 h windows from its reset', async t => {
   const item = { type: 'imageGeneration', status: 'failed', failure: { type: 'usageLimitExceeded', limitId: 'imagegen_premium', resetsAt: now / 1000 + 3600 } };
   assert.equal(codexImageLimit(item), now + 3600_000);
   assert.equal(codexImageLimit({ ...item, failure: { type: 'other' } }), null);
   assert.equal(codexImageLimit({ type: 'agentMessage' }), null);
+  const dir = await mkdtemp(join(tmpdir(), 'codex-images-')); t.after(() => rm(dir, { recursive: true, force: true }));
+  const file = join(dir, 'count.json'), images = join(dir, 'generated_images'), day = 86_400_000, reset = now + 3600_000;
+  const count = new CodexImageCount({ dir: images, file, now: () => now });
+  for (const at of [reset - day - 1, now - 120_000, now - 60_000, now]) count.add(at);
+  assert.equal(count.window(), null);
+  assert.equal(count.hit(reset), true); assert.equal(count.hit(reset), false); assert.equal(count.allowance, 3);
   const data = { rateLimits: { primary: { usedPercent: 0, windowDurationMins: 10080, resetsAt: null } } };
-  assert.deepEqual(codexUsageWindows(data, now + 3600_000, now).map(w => [w.label, w.scope, w.usedPercent]), [['Weekly', '', 0], ['1-day', 'Images', 100]]);
-  assert.equal(codexUsageWindows(data, now, now).length, 1);
+  assert.deepEqual(codexUsageWindows(data, count.window()).map(w => [w.label, w.scope, w.usedPercent, w.resetsAt]), [['Weekly', '', 0, null], ['1-day', 'Images 3/3', 100, reset]]);
+  // After the reset a new window starts from it, and the count survives a restart.
+  const later = new CodexImageCount({ file, now: () => reset + 10 }); later.add(reset + 5);
+  assert.deepEqual(later.window(), { id: 'codex:images', label: '1-day', scope: 'Images 1/3', usedPercent: 100 / 3, resetsAt: reset + day });
+  assert.equal(later.window(reset + 2 * day + 1).resetsAt, reset + 3 * day);
+  // A new PNG anywhere under generated_images counts.
+  await mkdir(images); const seen = new Promise(resolve => count.watch(resolve)); t.after(() => count.close());
+  await new Promise(resolve => setTimeout(resolve, 100));
+  await mkdir(join(images, 'thread')); await writeFile(join(images, 'thread', 'ig_1.png'), 'x'); await writeFile(join(images, 'thread', 'notes.txt'), 'x');
+  await seen; assert.equal(count.times.length, 5);
 });
 
 test('codex exec output names the image limit and its reset, however often its JSON was escaped', () => {

@@ -13,6 +13,7 @@
 .usage-cost { display: flex; align-items: center; gap: 8px; flex: 1 1 105px; font-size: 11px; line-height: 22px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 :root .usage-account .usage-cost .usage-percent { display: inline; }
 .usage-label { max-width: 12ch; overflow: hidden; text-overflow: ellipsis; color: var(--text-3); }
+.usage-label .icon, .usage-summary-period .icon { width: 1.25em; height: 1.25em; vertical-align: -.3em; }
 .usage-percent { font-weight: 650; }
 .usage-reset, .usage-note { font-size: 11px; color: var(--text-3); }
 .usage-reset { text-align: right; }

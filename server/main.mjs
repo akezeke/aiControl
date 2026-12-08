@@ -15,7 +15,7 @@ import { readToolInput } from './messages.mjs';
 import { CodexAdapter } from './codex.mjs';
 import { ClaudeAdapter } from './claude.mjs';
 import { OpenCodeAdapter } from './opencode.mjs';
-import { UsagePoller, claudeUsageReader } from './usage.mjs';
+import { UsagePoller, CodexImageCount, claudeUsageReader } from './usage.mjs';
 import { createHandler } from './http.mjs';
 import { fail } from './requests.mjs';
 import { spawnAgent } from './claude-messaging.mjs';
@@ -46,7 +46,7 @@ export async function startServer({ host, hostname, tls = null }) {
   auth.restore(loginsFile);
   const push = await new PushNotifications(join(dataDir, 'push.json'), { credentialFile: authFile }).load();
   const store = new RequestStore(async entry => { await appendFile(join(dataDir, 'decisions.jsonl'), JSON.stringify(entry) + '\n', { mode: 0o600 }); });
-  const codex = new CodexAdapter(store);
+  const codex = new CodexAdapter(store, { imageCount: new CodexImageCount({ dir: join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'generated_images'), file: join(dataDir, 'codex-images.json') }) });
   const run = promisify(execFile);
   const reviewFlag = await run('codex', ['--help'], { timeout: 3000 })
     .then(({ stdout }) => stdout.includes('--approve-for-me') && stdout.includes('--remote'), () => false);

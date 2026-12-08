@@ -3,6 +3,13 @@ import { usageWindowView, usageUpdatedText, costPeriodView } from './usage-prese
 const money = usd => costPeriodView({ usd }).cost;
 const knownCost = value => Number.isFinite(value) && value >= 0;
 const accountKey = account => `${account.provider}:${account.label || account.name || ''}`;
+// Codex's image allowance is labelled with an image icon; its count is in the tooltip.
+const imagesWindow = window => window.id === 'codex:images';
+export function imageIcon() {
+  const icon = document.createElement('span'); icon.className = 'icon'; icon.setAttribute('aria-hidden', 'true');
+  icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.7"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>';
+  return icon;
+}
 
 export function usageSummary(accounts, { now = Date.now(), disconnected = false } = {}) {
   if (!accounts?.length) return [{ label: 'Usage', metrics: [], states: [disconnected ? 'Disconnected' : 'Unavailable'], detail: 'Usage unavailable' }];
@@ -26,7 +33,7 @@ export function usageSummary(accounts, { now = Date.now(), disconnected = false 
       for (const window of account.windows || []) {
         if (!Number.isFinite(window.usedPercent)) continue;
         const view = usageWindowView(window, now);
-        metrics.push({ label: `${view.shortLabel}${window.scope ? `·${window.scope}` : ''}`, value: view.percentText, tone: view.tone });
+        metrics.push({ label: imagesWindow(window) ? window.scope : `${view.shortLabel}${window.scope ? `·${window.scope}` : ''}`, icon: imagesWindow(window), value: view.percentText, tone: view.tone });
         if (view.expired && !states.includes('Reset due')) states.push('Reset due');
       }
       for (const period of account.periods || []) {
@@ -71,7 +78,9 @@ export function renderUsageSummary(container, accounts, options, renderDetails) 
     item.append(node('span', 'usage-summary-name', view.label));
     for (const metric of view.metrics) {
       const value = node('span', `usage-summary-metric ${metric.tone}`);
-      value.append(node('span', 'usage-summary-period', metric.label), node('strong', '', metric.value)); item.append(value);
+      const period = node('span', 'usage-summary-period', metric.icon ? null : metric.label);
+      if (metric.icon) { period.append(imageIcon()); period.title = metric.label; }
+      value.append(period, node('strong', '', metric.value)); item.append(value);
     }
     for (const status of view.states) item.append(node('span', 'usage-summary-state', status));
     return item;

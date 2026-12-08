@@ -1,3 +1,4 @@
+import { watch, existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { claudeCredentials } from './claude-credentials.mjs';
@@ -14,13 +15,13 @@ function windowLabel(minutes, fallback) {
   return minutes > 0 ? `${minutes}-minute` : fallback;
 }
 
-// Codex's image tool has a daily allowance that account/rateLimits/read leaves out. Codex only reports it on an
-// image that fails with usageLimitExceeded, so it shows as used up from then until it resets.
+// Codex's image tool has a daily allowance that account/rateLimits/read leaves out: Codex only names it on an image that
+// fails with usageLimitExceeded, and then only its reset.
 export const codexImageLimit = item => item?.type === 'imageGeneration' && item.failure?.type === 'usageLimitExceeded' ? timestamp(item.failure.resetsAt * 1000) : null;
 // The same limit as `codex exec` prints it, in text a Claude tool call returned (its JSON escaped once or more).
 export const codexImageLimitText = text => timestamp(Number(/image generation failed: http 429[^]{0,300}?usage_limit_reached[^]{0,400}?resets_at\W{1,12}(\d{9,11})/.exec(text)?.[1]) * 1000);
 
-export function codexUsageWindows(data, imagesResetAt = null, now = Date.now()) {
+export function codexUsageWindows(data, images = null) {
   if (!data || (!data.rateLimits && !data.rateLimitsByLimitId)) throw unavailable('Codex did not return usage limits.');
   const buckets = data.rateLimitsByLimitId && Object.keys(data.rateLimitsByLimitId).length
     ? Object.entries(data.rateLimitsByLimitId) : [[data.rateLimits?.limitId || 'codex', data.rateLimits]];
@@ -30,8 +31,49 @@ export function codexUsageWindows(data, imagesResetAt = null, now = Date.now()) 
     const scope = id === 'codex' ? '' : bucket.limitName || id;
     return [{ id: `${id}:${key}`, label: windowLabel(window.windowDurationMins, key === 'primary' ? 'Primary window' : 'Secondary window'), scope, usedPercent: window.usedPercent, resetsAt: timestamp(window.resetsAt * 1000) }];
   })),
-  // ponytail: the failure carries no window length; 1-day is what its 429 said (limit_window_minutes 1440, Dec 2026).
-  ...imagesResetAt > now ? [{ id: 'codex:images', label: '1-day', scope: 'Images', usedPercent: 100, resetsAt: imagesResetAt }] : []];
+  ...images ? [images] : []];
+}
+
+const day = 86_400_000;
+// Every image Codex makes is first written to generated_images/<thread>/, by app-server sessions and `codex exec` alike
+// (--ephemeral too, though a wrapper may move it out at once), so each new PNG there is one image against the allowance,
+// and what was counted when an image hit the limit is taken as the allowance.
+// ponytail: windows are fixed 24 h steps from the last hit's reset (its 429 says limit_window_minutes 1440; Dec 2026: the
+// 698 images after 15:19:29 hit a limit that reset at 15:19:29 next day, the 23 just before did not count). Before a first
+// hit neither the window nor the allowance is known, so nothing shows; one more hit corrects an allowance counted short.
+export class CodexImageCount {
+  constructor({ dir = null, file = null, now = Date.now } = {}) {
+    this.dir = dir; this.file = file; this.now = now; this.names = new Set(); this.times = []; this.resetsAt = null; this.allowance = null;
+    try { const saved = JSON.parse(readFileSync(file, 'utf8')); this.times = saved.times.filter(Number.isFinite); this.resetsAt = timestamp(saved.resetsAt); this.allowance = saved.allowance > 0 ? saved.allowance : null; }
+    catch { /* nothing counted yet */ }
+  }
+  watch(onImage) {
+    if (!this.dir || this.watcher) return;
+    try {
+      this.watcher = watch(this.dir, { recursive: true }, (event, name) => {
+        if (event !== 'rename' || !name?.endsWith('.png') || this.names.has(name) || !existsSync(join(this.dir, name))) return;
+        this.names.add(name); this.add(this.now()); onImage();
+      }).on('error', () => {});
+    } catch { /* Codex has made no image here yet */ }
+  }
+  close() { this.watcher?.close(); this.watcher = null; }
+  add(at) { this.times = [...this.times.filter(t => t > at - day), at]; this.save(); }
+  hit(resetsAt, now = this.now()) {
+    if (!(resetsAt > now) || resetsAt === this.resetsAt) return false;
+    this.resetsAt = resetsAt; this.allowance = this.times.filter(t => t >= resetsAt - day).length || this.allowance; this.save();
+    return true;
+  }
+  window(now = this.now()) {
+    if (!this.resetsAt) return null;
+    const blocked = now < this.resetsAt, resetsAt = this.resetsAt + Math.max(0, Math.floor((now - this.resetsAt) / day) + 1) * day;
+    if (!blocked && !this.allowance) return null;
+    const used = this.times.filter(t => t >= resetsAt - day).length;
+    return { id: 'codex:images', label: '1-day', scope: this.allowance ? `Images ${used}/${this.allowance}` : 'Images', usedPercent: blocked ? 100 : Math.min(100, used * 100 / this.allowance), resetsAt };
+  }
+  save() {
+    if (this.file) try { writeFileSync(this.file, JSON.stringify({ resetsAt: this.resetsAt, allowance: this.allowance, times: this.times }), { mode: 0o600 }); }
+    catch { /* the count goes on in memory */ }
+  }
 }
 
 export function claudeUsageWindows(data) {
