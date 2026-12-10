@@ -40,7 +40,8 @@ try {
   await installHooks();
   await unlink(join(dataDir, 'server.json')).catch(() => {});
   // An edit to the server or anything it imports restarts it, client modules it shares included (meeting.js,
-  // leaderboard.js, …), as with the hub; the browser picks up other client edits on refresh.
+  // leaderboard.js, …), as with the hub; the browser picks up other client edits on refresh. Not on WSL's /mnt/c: WSL
+  // reports no file changes there and Node can't poll, so npm restart applies server edits.
   // Some Node 22 releases (22.14) take the argument after each --watch flag as its value and pass it to the server
   // if it looks like a flag: a bare --watch after --watch-preserve-output starts a second watcher. Before it, the server
   // only gets --watch-preserve-output, which does nothing without --watch (Node 24 passes it on anyway).
