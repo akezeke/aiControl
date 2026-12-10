@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Recovery, resumeArgs, GRACE_MS, KEEP_MS, RESUME_MS } from '../server/recovery.mjs';
+import { Recovery, resumeArgs, GRACE_MS, KEEP_MS, START_MS } from '../server/recovery.mjs';
 import { PromptHistory } from '../server/prompt-history.mjs';
 
 const claude = (id, extra = {}) => ({ id: `claude:${id}`, nativeId: id, provider: 'claude', title: `Task ${id}`, cwd: '/work/app', project: 'app', account: '', status: 'working', pid: 100, permissionMode: 'auto', updatedAt: 1,
@@ -127,17 +127,66 @@ test('one from before the restart whose process is gone is lost at once', () => 
   assert.equal(after.checking(1000), 2);
 });
 
-test('resuming hides a session until it is live again or the resume has had its time', () => {
-  const recovery = new Recovery(null);
+test('a resume hides its session while the agent runs in its tmux pane, however long it takes to come back', () => {
+  const recovery = new Recovery(null), panes = state => new Map([['%7', state]]);
   recovery.update([claude('a')], { now: 0 });
   recovery.update([], { now: GRACE_MS });
-  assert.ok(recovery.get('claude:a', GRACE_MS));
-  recovery.resumed('claude:a', GRACE_MS);
-  assert.equal(recovery.get('claude:a', GRACE_MS + 1), null);
-  assert.equal(recovery.lost(GRACE_MS + 1)[0].resuming, true);
-  assert.ok(recovery.get('claude:a', GRACE_MS + RESUME_MS));
-  recovery.update([claude('a', { status: 'idle' })], { now: GRACE_MS + 10_000 });
-  assert.deepEqual(recovery.lost(GRACE_MS + 10_000), []);
+  assert.ok(recovery.get('claude:a'));
+  assert.deepEqual(recovery.resuming(), []);
+  recovery.resumed('claude:a', { pane: '%7', shell: 700, place: 'app:3' }, GRACE_MS);
+  assert.equal(recovery.get('claude:a'), null);
+  assert.deepEqual(recovery.resuming().map(({ pane, shell }) => [pane, shell]), [['%7', 700]]);
+  assert.deepEqual(recovery.lost().map(({ resuming, place }) => [resuming, place]), [[true, 'app:3']]);
+  // Its shell hasn't run the command yet, then the agent starts: ten minutes go by.
+  recovery.update([], { now: GRACE_MS + 4000, panes: panes('idle') });
+  recovery.update([], { now: GRACE_MS + 8000, panes: panes('running') });
+  recovery.update([], { now: GRACE_MS + 600_000, panes: panes('running') });
+  // tmux not answering, or a check that began before this resume, says nothing.
+  recovery.update([], { now: GRACE_MS + 604_000, panes: null });
+  recovery.update([], { now: GRACE_MS + 608_000, panes: new Map() });
+  assert.equal(recovery.get('claude:a'), null);
+  recovery.update([claude('a', { status: 'idle' })], { now: GRACE_MS + 612_000 });
+  assert.deepEqual(recovery.lost(), []);
+  assert.deepEqual(recovery.resuming(), []);
+});
+
+test('a resume that ends before its session is back offers it again, saying where it ran', () => {
+  const resumed = (states, every = 4000) => {
+    const recovery = new Recovery(null);
+    recovery.update([claude('a')], { now: 0 });
+    recovery.update([], { now: GRACE_MS });
+    recovery.resumed('claude:a', { pane: '%7', shell: 700, place: 'app:3' }, GRACE_MS);
+    states.forEach((state, i) => recovery.update([], { now: GRACE_MS + (i + 1) * every, panes: new Map([['%7', state]]) }));
+    return recovery;
+  };
+  // The agent quit, or its window was closed.
+  for (const states of [['running', 'idle'], ['gone']]) {
+    const recovery = resumed(states), [entry] = recovery.lost();
+    assert.ok(recovery.get('claude:a'));
+    assert.deepEqual([entry.resuming, entry.stoppedIn, 'place' in entry], [false, 'app:3', false]);
+  }
+  // Never seen running: the command failed at once, which shows once the shell has had its time to run it.
+  const failed = resumed(['idle'], START_MS / 2);
+  assert.equal(failed.get('claude:a'), null);
+  failed.update([], { now: GRACE_MS + START_MS, panes: new Map([['%7', 'idle']]) });
+  assert.equal(failed.lost()[0].stoppedIn, 'app:3');
+  failed.resumed('claude:a', { pane: '%8', shell: 800, place: 'app:4' }, GRACE_MS + START_MS);
+  assert.deepEqual([failed.lost()[0].resuming, failed.lost()[0].stoppedIn], [true, undefined]);
+});
+
+test('a resume on its way is still followed after a restart; an older version’s timed resume is dropped', () => {
+  const path = file(), recovery = new Recovery(path);
+  recovery.update([claude('a'), claude('b')], { now: 0 });
+  recovery.update([], { now: GRACE_MS });
+  recovery.resumed('claude:a', { pane: '%7', shell: 700, place: 'app:3' }, GRACE_MS);
+  const saved = JSON.parse(readFileSync(path, 'utf8'));
+  saved.find(entry => entry.id === 'claude:b').resumedAt = GRACE_MS;
+  writeFileSync(path, JSON.stringify(saved));
+  const after = new Recovery(path);
+  assert.deepEqual(after.lost().map(entry => [entry.id, entry.resuming, 'resumedAt' in entry]), [['claude:a', true, false], ['claude:b', false, false]]);
+  assert.deepEqual(after.resuming().map(({ pane, shell }) => [pane, shell]), [['%7', 700]]);
+  after.update([], { now: GRACE_MS + 4000, panes: new Map([['%7', 'running']]) });
+  assert.equal(after.get('claude:a'), null);
 });
 
 test('dismissed and old lost sessions are forgotten', () => {

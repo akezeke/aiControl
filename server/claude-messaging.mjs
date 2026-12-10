@@ -5,7 +5,7 @@ import { lstat, mkdir, readdir, realpath, rm, stat, writeFile } from 'node:fs/pr
 import { dirname, basename, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { fail, slashCommand } from './requests.mjs';
-import { parentPid, listProcesses } from './processes.mjs';
+import { parentPid, listProcesses, foregroundJob } from './processes.mjs';
 import { dataDir } from './config.mjs';
 import { extensions, uploadedImages, uploadDigest } from './uploads.mjs';
 
@@ -50,8 +50,22 @@ export async function spawnAgent(cwd, provider, { configDir = '', sessionId, mod
     await tmux(['send-keys', '-t', pane, command, 'Enter']);
     if (provider === 'codex') update(pane, { tmux, command }).catch(() => {});
     // A Codex launch keeps its command, so an update answered from the dashboard (launches.mjs) can start it again.
-    return { session: name, pane, window: (await tmux(['display-message', '-p', '-t', pane, '#{window_index}']).catch(() => '')).trim(), ...provider === 'codex' ? { command } : {} };
+    // `shell` is the pane's shell, by pid: paneStates tells by it whether what was typed there still runs.
+    const [window = '', shell] = (await tmux(['display-message', '-p', '-t', pane, '#{window_index}\t#{pane_pid}']).catch(() => '')).trim().split('\t');
+    return { session: name, pane, window, shell: Number(shell) || 0, ...provider === 'codex' ? { command } : {} };
   } catch { throw fail('Could not open a tmux window.', 503); }
+}
+// What became of panes spawnAgent opened ({ pane, shell }), by pane id: 'running' while the command typed there runs,
+// 'idle' with its shell back at the prompt, 'gone' once closed (or held by another shell, after tmux restarted).
+// Null when tmux didn't answer, which says nothing; tmux saying there's no server means no panes.
+export async function paneStates(panes, { tmux = runTmux, foreground = foregroundJob } = {}) {
+  let rows = '';
+  try { rows = await tmux(['list-panes', '-a', '-F', '#{pane_id}\t#{pane_pid}']); } catch (error) { if (error.code !== 1 && error.code !== 'ENOENT') return null; }
+  const shells = new Map(rows.split('\n').map(line => line.split('\t')).map(([pane, pid]) => [pane, Number(pid)]));
+  return new Map(await Promise.all(panes.map(async ({ pane, shell }) => {
+    const pid = shells.get(pane);
+    return [pane, !pid || (shell && pid !== shell) ? 'gone' : await foreground(pid) ? 'running' : 'idle'];
+  })));
 }
 // Codex's startup update dialog ("Update available · 0.172.0 → 0.174.0", then "› 1. Update now"), as its versions, or null.
 export function codexUpdate(screen = '') {

@@ -31,6 +31,19 @@ export async function processMatches(pid, start, options) {
 
 export async function parentPid(pid, options) { return (await processInfo(pid, options))?.ppid || 0; }
 
+// Whether a shell's terminal has a job other than the shell in the foreground: a command typed into it, until it ends.
+export async function foregroundJob(pid, { platform = process.platform, read = readFile, exec = run } = {}) {
+  if (!validPid(pid)) return false;
+  try {
+    let pgrp, tpgid;
+    if (platform === 'linux') {
+      const stat = await read(`/proc/${pid}/stat`, 'utf8'), fields = stat.slice(stat.lastIndexOf(')') + 2).trim().split(/\s+/);
+      [pgrp, tpgid] = [fields[2], fields[5]];
+    } else [pgrp, tpgid] = (await exec('ps', ['-p', String(pid), '-o', 'pgid=,tpgid='], psOptions())).stdout.trim().split(/\s+/);
+    return Number(tpgid) > 0 && tpgid !== pgrp;
+  } catch { return false; }
+}
+
 export async function processCommand(pid, { platform = process.platform, read = readFile, exec = run } = {}) {
   if (!validPid(pid)) return '';
   try {

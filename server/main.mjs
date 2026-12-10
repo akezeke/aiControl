@@ -18,7 +18,7 @@ import { OpenCodeAdapter } from './opencode.mjs';
 import { UsagePoller, CodexImageCount, claudeUsageReader } from './usage.mjs';
 import { createHandler } from './http.mjs';
 import { fail } from './requests.mjs';
-import { spawnAgent } from './claude-messaging.mjs';
+import { spawnAgent, paneStates } from './claude-messaging.mjs';
 import { Launches } from './launches.mjs';
 import { AgentDefaults } from './agent-defaults.mjs';
 import { SpendBudget } from './spend-budget.mjs';
@@ -76,7 +76,9 @@ export async function startServer({ host, hostname, tls = null }) {
   const prompts = new PromptHistory(accounts.map(({ dir }) => join(dir, 'history.jsonl')));
   const recover = async () => {
     await prompts.refresh();
-    recovery.update([...codex.list(), ...claude.list()], { ended: entry => entry.provider === 'claude' ? claude.ending(entry.nativeId) : '', typed: session => session.provider === 'claude' ? prompts.get(session.nativeId) : '', alive: pid => claude.running(pid) });
+    // tmux is asked only while resumes are on their way.
+    const resuming = recovery.resuming(), panes = resuming.length ? await paneStates(resuming) : null;
+    recovery.update([...codex.list(), ...claude.list()], { panes, ended: entry => entry.provider === 'claude' ? claude.ending(entry.nativeId) : '', typed: session => session.provider === 'claude' ? prompts.get(session.nativeId) : '', alive: pid => claude.running(pid) });
   };
   const currentSessions = () => {
     const live = [...codex.list(), ...claude.list(), ...opencode.list()];
@@ -175,7 +177,7 @@ export async function startServer({ host, hostname, tls = null }) {
           const started = await spawnAgent(entry.cwd, entry.provider, { configDir: account?.label ? account.dir : '', args: resumeArgs(entry) });
           // Claude resumes under the same id, so the session shows as starting at once, and a trust question reaches the dashboard.
           launches.watch({ ...started, provider: entry.provider, cwd: entry.cwd, account: account?.label || '', sessionId: account ? entry.nativeId : undefined });
-          recovery.resumed(id); resumed.push(id);
+          recovery.resumed(id, { pane: started.pane, shell: started.shell, place: [started.session, started.window].filter(Boolean).join(':') }); resumed.push(id);
         } catch (e) { failed.push({ id, error: e.status ? e.message : 'Could not open a tmux window.' }); }
       }
       return { resumed, failed };

@@ -28,7 +28,7 @@
 .lost-head .chip { flex: none; }
 .lost-state.working { color: var(--ok); border-color: currentColor; }
 .lost-state:is(.permission, .question) { color: var(--warn); border-color: currentColor; }
-.lost-state.error { color: var(--danger); border-color: currentColor; }
+.lost-state:is(.error, .stopped) { color: var(--danger); border-color: currentColor; }
 .lost-said, .lost-reply { overflow: hidden; font-size: 12px; line-height: 1.45; text-overflow: ellipsis; white-space: nowrap; }
 .lost-said { color: var(--text-2); }
 .lost-said::before { content: '›'; margin-right: 6px; font-weight: 700; color: var(--accent); }

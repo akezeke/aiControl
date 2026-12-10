@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:net';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { processInfo, processMatches, processCommand, parentPid, listProcesses, claudeProcess } from '../server/processes.mjs';
+import { processInfo, processMatches, processCommand, parentPid, foregroundJob, listProcesses, claudeProcess } from '../server/processes.mjs';
 import { portInUse } from '../server/network.mjs';
 import { tailscaleSelf } from '../server/config.mjs';
 
@@ -23,6 +23,18 @@ test('macOS process identity preserves Claude start tokens and rejects reused PI
   assert.equal(await processMatches(123, start, { platform: 'darwin', exec: async () => { throw new Error('gone'); } }), false);
   for (const pid of [0, -1, '123', NaN, 1.5]) assert.equal(await processMatches(pid, start, { exec: () => assert.fail('invalid PID reached ps') }), false);
   assert.equal(await parentPid(123, mac()), 100);
+});
+
+test('a shell has a job in the foreground while a command typed into it runs', async () => {
+  const linux = (pgrp, tpgid) => ({ platform: 'linux', read: async path => { assert.equal(path, '/proc/500/stat'); return `500 (b (a) sh) S 1 ${pgrp} 500 34816 ${tpgid} 4194560 0`; } });
+  assert.equal(await foregroundJob(500, linux(500, 612)), true);
+  assert.equal(await foregroundJob(500, linux(500, 500)), false);
+  assert.equal(await foregroundJob(500, linux(500, -1)), false);
+  const mac = stdout => ({ platform: 'darwin', exec: async (file, args) => { assert.deepEqual([file, args], ['ps', ['-p', '500', '-o', 'pgid=,tpgid=']]); return { stdout }; } });
+  assert.equal(await foregroundJob(500, mac('  500   612\n')), true);
+  assert.equal(await foregroundJob(500, mac('  500   500\n')), false);
+  assert.equal(await foregroundJob(500, { platform: 'linux', read: async () => { throw new Error('gone'); } }), false);
+  assert.equal(await foregroundJob(0, { read: () => assert.fail('invalid PID read') }), false);
 });
 
 test('Linux process identity handles parentheses in names and keeps boot ticks', async () => {

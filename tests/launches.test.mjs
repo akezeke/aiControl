@@ -114,6 +114,24 @@ test('a Codex stuck at its update dialog asks in the dashboard: Skip presses Esc
   }
 });
 
+test('a stand-in lasts while its Claude runs in the pane, however long it takes to register, and goes when Claude quits', async () => {
+  const store = new RequestStore(), { tmux } = agentPane({ asks: false });
+  let running = true;
+  const launches = new Launches(store, { tmux, pollMs: 1, startMs: 5, registered: () => false, running: async pid => { assert.equal(pid, 4242); return running; } });
+  launches.watch({ ...claudeLaunch, shell: 4242 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(launches.list().length, 1);
+  running = false;
+  await until(() => !launches.watching);
+  assert.deepEqual(launches.list(), []);
+  // Never seen running: it failed at once, which shows once its shell has had its time.
+  const failed = new Launches(store, { tmux, pollMs: 1, shellMs: 30, registered: () => false, running: async () => false });
+  failed.watch({ ...claudeLaunch, shell: 4242 });
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(failed.list().length, 1);
+  await until(() => !failed.watching);
+});
+
 test('a Codex past any trust question never shows a stand-in, and watching ends', async () => {
   const store = new RequestStore(), { tmux } = agentPane({ asks: false });
   const launches = new Launches(store, { tmux, pollMs: 1, startMs: 10, registered: () => false });

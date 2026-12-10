@@ -4,7 +4,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ClaudeMessaging, spawnAgent, updateCodex, terminalDialog } from '../server/claude-messaging.mjs';
+import { ClaudeMessaging, spawnAgent, paneStates, updateCodex, terminalDialog } from '../server/claude-messaging.mjs';
 import { ClaudeAdapter } from '../server/claude.mjs';
 import { RequestStore, slashCommand } from '../server/requests.mjs';
 
@@ -237,9 +237,9 @@ test('a new Codex takes its update prompt’s Update now and starts again; a sta
 });
 
 test('new agents open in the tmux session working in the project, never the server’s own', async () => {
-  const run = panes => { const calls = []; return { calls, tmux: async args => { calls.push(args); return args[0] === 'list-panes' ? panes : '%42\n'; } }; };
+  const run = panes => { const calls = []; return { calls, tmux: async args => { calls.push(args); return args[0] === 'list-panes' ? panes : args[0] === 'display-message' ? '3\t4242\n' : '%42\n'; } }; };
   const shared = run('aiControl\t/w/aiControl\nwork\t/w/app\nwork\t/w/aiControl\n');
-  assert.deepEqual(await spawnAgent('/w/aiControl', 'claude', { tmux: shared.tmux }), { session: 'work', pane: '%42', window: '%42' });
+  assert.deepEqual(await spawnAgent('/w/aiControl', 'claude', { tmux: shared.tmux }), { session: 'work', pane: '%42', window: '3', shell: 4242 });
   assert.deepEqual(shared.calls.slice(1, 3), [['new-window', '-t', '=work:', '-d', '-c', '/w/aiControl', '-n', 'claude', '-P', '-F', '#{pane_id}'], ['send-keys', '-t', '%42', 'claude', 'Enter']]);
   const fresh = run('aiControl\t/w/aiControl\n');
   assert.equal((await spawnAgent('/w/aiControl', 'codex', { tmux: fresh.tmux, update: async () => {} })).session, 'aiControl-agents');
@@ -269,6 +269,18 @@ test('new agents open in the tmux session working in the project, never the serv
   await spawnAgent('/w/app', 'opencode', { tmux: open.tmux, sessionId: 'ses_created' });
   assert.equal(open.calls[1][0], 'new-window'); assert.match(open.calls[2][3], /opencode-terminal\.mjs' 'ses_created'$/);
   await assert.rejects(spawnAgent('/w/app', 'opencode', { tmux: open.tmux, sessionId: 'ses_id; exit' }), /Invalid/);
+});
+
+test('a pane runs what was typed into it until its shell is back at the prompt, and is gone once closed or reused', async () => {
+  const tmux = async args => { assert.deepEqual(args, ['list-panes', '-a', '-F', '#{pane_id}\t#{pane_pid}']); return '%1\t101\n%2\t102\n%3\t999\n'; };
+  const foreground = async pid => pid === 101;
+  const states = await paneStates([{ pane: '%1', shell: 101 }, { pane: '%2', shell: 102 }, { pane: '%3', shell: 103 }, { pane: '%4', shell: 104 }], { tmux, foreground });
+  assert.deepEqual([...states], [['%1', 'running'], ['%2', 'idle'], ['%3', 'gone'], ['%4', 'gone']]);
+  assert.deepEqual([...await paneStates([{ pane: '%1', shell: 0 }], { tmux, foreground })], [['%1', 'running']]);
+  // No server means no panes; no answer in time says nothing.
+  const failing = fields => async () => { throw Object.assign(new Error('tmux'), fields); };
+  assert.deepEqual([...await paneStates([{ pane: '%1', shell: 101 }], { tmux: failing({ code: 1 }), foreground })], [['%1', 'gone']]);
+  assert.equal(await paneStates([{ pane: '%1', shell: 101 }], { tmux: failing({ code: null, killed: true }), foreground }), null);
 });
 
 test('Stop sends Escape only to a busy, verified pane; effort is typed as /effort', async () => {

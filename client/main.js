@@ -1848,13 +1848,13 @@ const redrawLost = () => renderLost(document.querySelector('#lost'), state.snaps
 function renderLost(section, lost, checking = 0) {
   for (const id of lostSent) if (!lost.some(entry => entry.id === id && !entry.resuming)) lostSent.delete(id);
   const starting = lost.filter(entry => entry.resuming || lostSent.has(entry.id)), open = lost.filter(entry => !starting.includes(entry));
-  const signature = JSON.stringify([open, starting.map(entry => entry.title), checking, !!state.error, Math.floor(Date.now() / 60_000)]);
+  const signature = JSON.stringify([open, starting.map(entry => [entry.title, entry.place]), checking, !!state.error, Math.floor(Date.now() / 60_000)]);
   if (section.dataset.sig === signature) return;
   section.dataset.sig = signature; section.hidden = !lost.length && !checking;
   if (section.hidden) { section.replaceChildren(); return; }
   const spinner = (text, title) => { const span = el('span', 'lost-checking'); span.append(icon('spinner'), el('span', '', text)); span.title = title; return span; };
   const waiting = [
-    ...starting.length ? [spinner(open.length ? `starting ${starting.length}` : `Starting ${starting.length}…`, starting.map(entry => entry.title || 'Untitled').join('\n'))] : [],
+    ...starting.length ? [spinner(open.length ? `starting ${starting.length}` : `Starting ${starting.length}…`, starting.map(entry => `${entry.title || 'Untitled'}${entry.place ? ` · tmux ${entry.place}` : ''}`).join('\n'))] : [],
     ...checking ? [spinner(open.length ? `checking ${checking}` : `Checking ${checking} earlier session${checking > 1 ? 's' : ''}…`, 'Open before the restart; any that don’t come back can be resumed here')] : [],
   ];
   const details = el('details');
@@ -1877,6 +1877,8 @@ function renderLost(section, lost, checking = 0) {
     head.lastChild.title = entry.cwd;
     if (entry.account) head.append(chip(entry.account, 'account-chip', 'Claude account'));
     if (lostStates[entry.status]) head.append(chip(lostStates[entry.status], `lost-state ${entry.status}`, `Last seen ${age(entry.seenAt).toLowerCase()}`));
+    // A resume that ended before its session came back: its tmux window was closed, or still shows why.
+    if (entry.stoppedIn) head.append(chip('resume ended', 'lost-state stopped', `In tmux ${entry.stoppedIn}`));
     if (entry.detail) head.append(el('span', 'lost-detail', entry.detail));
     main.append(head);
     for (const [key, text] of [['said', entry.prompt], ['reply', entry.reply]]) if (text) { const line = el('div', `lost-${key}`, text); line.title = text; main.append(line); }
