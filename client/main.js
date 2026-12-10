@@ -1838,31 +1838,40 @@ function toggleAccountMenu(control, cwd, accounts, label = 'Claude account') {
 // Sessions that went without a goodbye (server/recovery.mjs): what each was last asked, said and doing, to resume in tmux or let go.
 const lostStates = { working: 'was working', permission: 'needed approval', question: 'asked you', idle: 'idle', error: 'error' };
 let lostOpen = true;
+// Sent to resume, and not yet marked resuming by the server, which resumes one at a time: a long Resume all folds them all
+// at the press, and none offers Resume again meanwhile.
+const lostSent = new Set();
+const redrawLost = () => renderLost(document.querySelector('#lost'), state.snapshot?.lost || [], state.snapshot?.lostChecking || 0);
 // After a restart, sessions from before get a moment to show up before they count as lost: `checking` says how many are
-// still awaited, so an empty list right after a reboot doesn't look like nothing is coming.
+// still awaited, so an empty list right after a reboot doesn't look like nothing is coming. Resumed ones fold into one
+// "Starting" line until they're up (listed in its tooltip): many Claudes starting at once can take a minute or more.
 function renderLost(section, lost, checking = 0) {
-  const signature = JSON.stringify([lost, checking, !!state.error, Math.floor(Date.now() / 60_000)]);
+  for (const id of lostSent) if (!lost.some(entry => entry.id === id && !entry.resuming)) lostSent.delete(id);
+  const starting = lost.filter(entry => entry.resuming || lostSent.has(entry.id)), open = lost.filter(entry => !starting.includes(entry));
+  const signature = JSON.stringify([open, starting.map(entry => entry.title), checking, !!state.error, Math.floor(Date.now() / 60_000)]);
   if (section.dataset.sig === signature) return;
   section.dataset.sig = signature; section.hidden = !lost.length && !checking;
   if (section.hidden) { section.replaceChildren(); return; }
-  const looking = el('span', 'lost-checking');
-  looking.append(icon('spinner'), el('span', '', lost.length ? `checking ${checking}` : `Checking ${checking} earlier session${checking > 1 ? 's' : ''}…`));
-  looking.title = 'Open before the restart; any that don’t come back can be resumed here';
+  const spinner = (text, title) => { const span = el('span', 'lost-checking'); span.append(icon('spinner'), el('span', '', text)); span.title = title; return span; };
+  const waiting = [
+    ...starting.length ? [spinner(open.length ? `starting ${starting.length}` : `Starting ${starting.length}…`, starting.map(entry => entry.title || 'Untitled').join('\n'))] : [],
+    ...checking ? [spinner(open.length ? `checking ${checking}` : `Checking ${checking} earlier session${checking > 1 ? 's' : ''}…`, 'Open before the restart; any that don’t come back can be resumed here')] : [],
+  ];
   const details = el('details');
-  if (!lost.length) {
-    const summary = el('summary', 'lost-summary waiting'); summary.onclick = event => event.preventDefault(); summary.append(looking);
+  if (!open.length) {
+    const summary = el('summary', 'lost-summary waiting'); summary.onclick = event => event.preventDefault(); summary.append(...waiting);
     details.append(summary); section.replaceChildren(details); return;
   }
   details.open = lostOpen; details.ontoggle = () => { lostOpen = details.open; };
-  const ready = lost.filter(entry => !entry.resuming).map(entry => entry.id);
+  const ids = open.map(entry => entry.id);
   const summary = el('summary', 'lost-summary'); summary.title = 'Ended without exiting: a crash, a killed tmux or a shutdown';
   const actions = el('span', 'lost-actions');
-  if (ready.length > 1) actions.append(lostButton('Resume all', 'play', ready, 'resume', `Resume ${ready.length} in tmux`));
-  actions.append(lostButton('', 'close', lost.map(entry => entry.id), 'dismiss', 'Dismiss all'));
-  summary.append(icon('restore'), el('strong', '', `${lost.length} lost`), el('span', 'lost-when', age(lost[0].seenAt)), ...checking ? [looking] : [], actions);
+  if (ids.length > 1) actions.append(lostButton('Resume all', 'play', ids, 'resume', `Resume ${ids.length} in tmux`));
+  actions.append(lostButton('', 'close', ids, 'dismiss', 'Dismiss all'));
+  summary.append(icon('restore'), el('strong', '', `${open.length} lost`), el('span', 'lost-when', age(open[0].seenAt)), ...waiting, actions);
   const list = el('ul', 'lost-list');
-  for (const entry of lost) {
-    const row = el('li', `lost-row${entry.resuming ? ' resuming' : ''}`), main = el('div', 'lost-main'), head = el('div', 'lost-head');
+  for (const entry of open) {
+    const row = el('li', 'lost-row'), main = el('div', 'lost-main'), head = el('div', 'lost-head');
     const mark = el('span', `lost-mark ${entry.provider}`); mark.append(providerIcon(entry.provider)); mark.title = providerName(entry.provider);
     head.append(el('strong', 'lost-title', entry.title || 'Untitled'), el('span', 'lost-project', entry.project));
     head.lastChild.title = entry.cwd;
@@ -1872,25 +1881,29 @@ function renderLost(section, lost, checking = 0) {
     main.append(head);
     for (const [key, text] of [['said', entry.prompt], ['reply', entry.reply]]) if (text) { const line = el('div', `lost-${key}`, text); line.title = text; main.append(line); }
     const buttons = el('div', 'lost-actions');
-    buttons.append(lostButton(entry.resuming ? 'Starting' : 'Resume', 'play', [entry.id], 'resume', `${entry.provider === 'codex' ? 'codex resume' : 'claude --resume'} in tmux${entry.mode ? ` · ${entry.mode} mode` : ''}`, entry.resuming), lostButton('', 'close', [entry.id], 'dismiss', 'Dismiss'));
+    buttons.append(lostButton('Resume', 'play', [entry.id], 'resume', `${entry.provider === 'codex' ? 'codex resume' : 'claude --resume'} in tmux${entry.mode ? ` · ${entry.mode} mode` : ''}`), lostButton('', 'close', [entry.id], 'dismiss', 'Dismiss'));
     row.append(mark, main, buttons); list.append(row);
   }
   details.append(summary, list); section.replaceChildren(details);
 }
-function lostButton(label, iconName, ids, action, title, busy = false) {
+function lostButton(label, iconName, ids, action, title) {
   const b = button(label, `quiet-button lost-${action}`, async event => {
     event.preventDefault(); event.stopPropagation(); // In the summary, a press would fold the list too.
     b.disabled = true;
+    const resume = action === 'resume';
+    if (resume) { for (const id of ids) lostSent.add(id); redrawLost(); }
     try {
       const { resumed = [], failed = [] } = await api(`lost/${action}`, { ids });
       const names = new Map((state.snapshot.lost || []).map(entry => [entry.id, entry.title]));
       if (failed.length) toast(failed.map(({ id, error }) => `${names.get(id) || 'Session'}: ${error}`).join(' · '));
       else if (resumed.length) toast(resumed.length > 1 ? `Resuming ${resumed.length} in tmux` : 'Resuming in tmux');
-    } catch (error) { toast(error.message); }
+      // One that failed, or was already on its way or gone, is a row again (or leaves with the next poll).
+      if (resume) { for (const id of ids) if (!resumed.includes(id)) lostSent.delete(id); redrawLost(); }
+    } catch (error) { toast(error.message); if (resume) { for (const id of ids) lostSent.delete(id); redrawLost(); } }
     refresh();
   }, iconName);
   b.title = title; if (!label) b.setAttribute('aria-label', title);
-  b.disabled = busy || !!state.error;
+  b.disabled = !!state.error;
   return b;
 }
 

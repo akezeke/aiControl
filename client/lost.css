@@ -19,7 +19,6 @@
 .lost-list { margin: 0; padding: 0; list-style: none; border-top: 1px solid var(--line); }
 .lost-row { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: start; gap: 10px; padding: 8px 6px 8px 12px; }
 .lost-row + .lost-row { border-top: 1px solid var(--line); }
-.lost-row.resuming { opacity: .6; }
 .lost-mark { display: grid; place-items: center; width: 24px; height: 20px; font-size: 16px; line-height: 1; color: var(--codex); }
 .lost-mark.claude { color: var(--claude); }
 .lost-main { display: grid; gap: 2px; min-width: 0; }
