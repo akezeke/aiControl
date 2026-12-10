@@ -2,8 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { isIP } from 'node:net';
-import { generateRegistrationOptions, verifyRegistrationResponse, generateAuthenticationOptions, verifyAuthenticationResponse } from '@simplewebauthn/server';
 import { fail } from './requests.mjs';
+
+// @simplewebauthn/server is some 300 files: on a slow disk (WSL's /mnt/c) importing it takes about 10 s, so startup doesn't
+// wait for it. The server preloads it once it's up; a passkey request before then waits for the same import, outside the
+// queue (run), so the requests that don't need it aren't held up.
+let library;
+export const preload = () => library ??= import('@simplewebauthn/server').catch(error => { library = null; throw error; });
 
 const challengeMs = 5 * 60_000;
 const id = () => randomBytes(32).toString('base64url');
@@ -57,7 +62,8 @@ export class Passkeys {
   list(origin) {
     return this.run(async () => ({ supported: !!rp(origin), passkeys: (await this.read()).passkeys.filter(key => key.rpID === rp(origin)).map(({ id, createdAt }) => ({ id, createdAt })) }));
   }
-  registrationOptions(origin, session, password, ip) {
+  async registrationOptions(origin, session, password, ip) {
+    const { generateRegistrationOptions } = await preload();
     return this.run(async () => {
       const rpID = this.requireOrigin(origin), verified = await this.auth.verify(password, ip), data = await this.read();
       if (verified.hash !== data.credential || session.credential !== data.credential) throw fail('Access changed. Unlock again.', 401);
@@ -70,7 +76,8 @@ export class Passkeys {
       return { options, challengeId: this.challenge({ type: 'register', origin, credential: data.credential, session: session.key, challenge: options.challenge }) };
     });
   }
-  register(origin, session, payload) {
+  async register(origin, session, payload) {
+    const { verifyRegistrationResponse } = await preload();
     return this.run(async () => {
       const rpID = this.requireOrigin(origin), data = await this.read();
       const pending = this.consume(payload?.challengeId, 'register', origin, data.credential, session.key);
@@ -86,7 +93,8 @@ export class Passkeys {
       await this.save(data); return { ok: true };
     });
   }
-  authenticationOptions(origin, ip) {
+  async authenticationOptions(origin, ip) {
+    const { generateAuthenticationOptions } = await preload();
     return this.run(async () => {
       const rpID = this.requireOrigin(origin); this.limit(ip);
       const data = await this.read(), keys = data.passkeys.filter(key => key.rpID === rpID);
@@ -95,7 +103,8 @@ export class Passkeys {
       return { options, challengeId: this.challenge({ type: 'login', origin, credential: data.credential, challenge: options.challenge }) };
     });
   }
-  authenticate(origin, challengeId, response) {
+  async authenticate(origin, challengeId, response) {
+    const { verifyAuthenticationResponse } = await preload();
     return this.run(async () => {
       const rpID = this.requireOrigin(origin), data = await this.read();
       const pending = this.consume(challengeId, 'login', origin, data.credential);

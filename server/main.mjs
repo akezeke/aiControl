@@ -9,7 +9,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { createServer as createViteServer } from 'vite';
 import { Auth } from './auth.mjs';
-import { Passkeys } from './passkeys.mjs';
+import { Passkeys, preload as preloadPasskeys } from './passkeys.mjs';
 import { RequestStore, mergeSessions } from './requests.mjs';
 import { readToolInput } from './messages.mjs';
 import { CodexAdapter } from './codex.mjs';
@@ -212,6 +212,7 @@ export async function startServer({ host, hostname, tls = null }) {
   await writeFile(join(dataDir, 'server.json.tmp'), JSON.stringify({ pid: process.pid, url: origin, host, port, startedAt: new Date().toISOString() }), { mode: 0o600 });
   await rename(join(dataDir, 'server.json.tmp'), join(dataDir, 'server.json'));
   console.log(`AI Control: ${origin}${loopback ? `, and http://localhost:${port} on this machine` : ''}`);
+  preloadPasskeys().catch(error => console.error('[Passkeys]', error.message));
   let closing = false;
   async function close() {
     if (closing) return; closing = true;
