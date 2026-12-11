@@ -606,6 +606,9 @@ body:has(.theme-picker[open]) { overflow: hidden; }
 .shot-meta { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; color: #b9bfcc; }
 .shot-button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid #ffffff2e; border-radius: 8px; background: #ffffff14; color: inherit; font: inherit; font-size: 16px; text-decoration: none; cursor: pointer; }
 .shot-button:disabled { opacity: .35; cursor: default; }
+.shot-form { display: flex; flex: none; align-items: flex-end; gap: 8px; margin-top: 8px; }
+.shot-form textarea { flex: 1; min-width: 0; max-height: 30dvh; resize: none; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
+.shot-viewer > .form-error { flex: none; margin-top: 8px; color: inherit; }
 /* Markdown files a session wrote sit in history as a file would in a chat; their names in messages open them too. */
 .history-docs { flex: none; align-self: stretch; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; margin: 10px 0 0; }
 .doc-chip { display: inline-flex; align-items: center; gap: 7px; max-width: 100%; min-width: 0; min-height: 34px; padding: 5px 11px 5px 8px; border: 1px solid var(--line-2); border-radius: var(--radius-sm); background: var(--sunken); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }

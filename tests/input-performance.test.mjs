@@ -157,7 +157,8 @@ test('keyboard tracking follows panel focus without jumping during a focus trans
   const document = new EventTarget(), window = new EventTarget(), viewport = new EventTarget();
   const field = { matches: () => true }, otherField = { matches: () => true };
   const panel = { style: { top: '', height: '', setProperty() {} }, contains: node => node === field, toggleAttribute() {} };
-  document.querySelector = () => panel;
+  const viewer = { style: { top: '', height: '', setProperty() {} }, contains: node => node === otherField, toggleAttribute() {} };
+  document.querySelector = selector => selector === '#panel' ? panel : viewer;
   document.activeElement = field;
   Object.assign(viewport, { height: 420, offsetTop: 50, scale: 1 });
   const frames = [];
@@ -177,8 +178,9 @@ test('keyboard tracking follows panel focus without jumping during a focus trans
   document.activeElement = otherField; document.dispatchEvent(new Event('focusin')); tick();
   viewport.dispatchEvent(new Event('resize')); tick();
   assert.equal(panel.style.height, '', 'a dialog field must not reposition the chat behind it');
+  assert.equal(viewer.style.height, '420px', 'the image viewer fits above the keyboard for its own message');
   document.activeElement = field; document.dispatchEvent(new Event('focusin')); tick();
-  assert.equal(panel.style.height, '420px');
+  assert.equal(panel.style.height, '420px'); assert.equal(viewer.style.height, '');
   document.activeElement = null; document.dispatchEvent(new Event('focusout')); tick();
   assert.equal(panel.style.height, '', 'blur restores CSS even if iOS still reports the keyboard height');
 });

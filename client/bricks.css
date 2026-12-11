@@ -126,8 +126,8 @@
   .decision-actions button, .question-form .primary { flex: 0 0 auto; min-width: 100px; width: auto; }
   .composer-row .primary { flex: 0 0 auto; }
   .composer-image-remove { width: 20px; height: 32px; padding: 8px 0 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
-  &[data-bricks3d] .message-form textarea { box-sizing: border-box; min-height: 88px; padding: 16px 24px; border: 8px solid transparent; border-inline-width: 20px; background: transparent !important; box-shadow: none; }
-  &[data-bricks3d] .message-form textarea:focus { outline: 0; box-shadow: none !important; }
+  &[data-bricks3d] .message-composer textarea { box-sizing: border-box; min-height: 88px; padding: 16px 24px; border: 8px solid transparent; border-inline-width: 20px; background: transparent !important; box-shadow: none; }
+  &[data-bricks3d] .message-composer textarea:focus { outline: 0; box-shadow: none !important; }
   .spawn-button { min-height: 32px; padding: 8px 8px 0; font-size: 12px; }
   .spawn-button > .provider-icon { width: 20px; height: 20px; margin-left: -3px; }
 

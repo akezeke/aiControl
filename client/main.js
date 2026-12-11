@@ -33,7 +33,7 @@ import { SessionActivity, compareSessions, compareProjects, sessionPriority, rec
 import { feedGroups, feedNow } from './feed.js';
 import { messagingUnavailableReason } from './messaging-status.js';
 import { ComposerInput, followKeyboard, sizeComposer } from './composer-input.js';
-import { attachment, imageFiles, maxImages, releaseImages } from './composer-images.js';
+import { attachment, imageFiles, maxImages, prepareImage, releaseImages, toBase64 } from './composer-images.js';
 import { LiveRender } from './live-render.js';
 import { renderMessageMarkdown, renderDocument } from './message-markdown.js';
 import { copyText } from './copy-text.js';
@@ -297,7 +297,7 @@ function showLogin(message = '') {
   palette?.close(); closeAccountMenu?.();
   disposeHistory();
   disposeComposer(); liveRender.cancel();
-  messageDrafts.clear(); shots.clear(); docs.clear();
+  messageDrafts.clear(); shotNotes.clear(); shots.clear(); docs.clear();
   clearTimeout(activityTimer); activityTimer = null;
   clearInterval(poll); closeScene(); state.csrf = ''; state.snapshot = null; state.selected = null; panelSignature = ''; document.body.classList.remove('panel-open');
   app.replaceChildren(); document.documentElement.removeAttribute('data-attention'); document.documentElement.removeAttribute('data-working');
@@ -1514,6 +1514,44 @@ function showDocument(session, documentId) {
     linkDocuments(body, listed(), session.cwd, doc => showDocument(session, doc.id));
   }, error => { body.textContent = error.message; });
 }
+// A message about the image in the viewer, sent to its session with that image attached. What's typed outlives the viewer, so closing it by accident loses nothing.
+const shotNotes = new Map();
+function shotMessage(id, dialog, shown) {
+  const find = () => state.snapshot?.sessions.find(session => session.id === id);
+  if (!find()?.messaging?.images) return [];
+  const form = el('form', 'message-form shot-form'), note = el('textarea'), error = el('p', 'form-error'); error.setAttribute('role', 'alert');
+  note.rows = 1; note.maxLength = 12_000; note.placeholder = 'About this image…'; note.setAttribute('aria-label', 'Message about this image'); note.value = shotNotes.get(id) || '';
+  const send = viewerButton('↑', 'Send with this image (Ctrl/⌘ Enter)', () => form.requestSubmit());
+  const size = sizeComposer(note); dialog.addEventListener('close', () => size.destroy());
+  let busy = false, submission;
+  const update = () => { note.readOnly = busy; send.disabled = busy || !note.value.trim(); };
+  note.oninput = () => { shotNotes.set(id, note.value); update(); };
+  note.onkeydown = event => { if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) { event.preventDefault(); form.requestSubmit(); } };
+  form.onsubmit = async event => {
+    event.preventDefault();
+    const text = note.value, image = shown(), session = find();
+    if (busy || !text.trim()) return;
+    error.textContent = state.error ? 'Reconnecting…' : session?.requests?.length ? 'Answer the pending request first.' : !session?.messaging?.images ? 'This session cannot take images.' : messagingUnavailableReason(session, state.snapshot);
+    if (error.textContent) return;
+    busy = true; update();
+    try {
+      const response = await fetch(shotUrl(id, image.id), { credentials: 'same-origin' });
+      if (!response.ok) throw new Error('This image could not be read.');
+      const blob = await response.blob(), shot = await prepareImage(new File([blob], `screenshot.${blob.type.split('/')[1]}`, { type: blob.type }));
+      const images = [{ name: shot.name, data: await toBase64(shot.blob) }];
+      // A retry keeps its message ID, so a send whose reply was lost isn't sent twice.
+      if (submission?.text !== text || submission.images[0].data !== images[0].data) submission = { text, mode: 'send', clientMessageId: uuid(), images };
+      const result = await api(`sessions/${encodeURIComponent(id)}/messages`, submission);
+      shotNotes.delete(id); dialog.close();
+      toast(result.status === 'steered' ? 'Sent into the current work' : 'Sent');
+      if (state.selected === id) document.querySelector('#recent-messages')?.historyScroll?.jumpToLatest();
+      await refresh();
+    } catch (failure) { if (dialog.open) error.textContent = failure.message; else toast(failure.message); }
+    finally { busy = false; update(); }
+  };
+  update(); form.append(note, send);
+  return [error, form];
+}
 // One screenshot big over a strip of them all: pinch/scroll to zoom, drag to pan; a thumbnail, ‹ ›, ←/→ or a swipe at fit size steps; Esc or the backdrop closes.
 function showShot(id, imageId, images = shots.get(id)?.items || [], closed) {
   let at = Math.max(0, images.findIndex(image => image.id === imageId));
@@ -1550,15 +1588,19 @@ function showShot(id, imageId, images = shots.get(id)?.items || [], closed) {
     prev.disabled = at === 0; next.disabled = at === images.length - 1;
     if ((focused === prev && prev.disabled) || (focused === next && next.disabled)) viewport.focus({ preventScroll: true });
   };
-  dialog.append(...(images.length > 1 ? [viewport, strip, bar] : [viewport, bar]));
+  dialog.append(viewport, ...(images.length > 1 ? [strip] : []), bar, ...shotMessage(id, dialog, () => images[at]));
   dialog.addEventListener('keydown', event => {
+    if (event.target.matches('textarea')) return;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); step(event.key === 'ArrowLeft' ? -1 : 1); }
     else if (['+', '=', '-', '0'].includes(event.key)) {
       event.preventDefault();
       if (event.key === '0') panZoom.reset(); else panZoom.zoom(panZoom.scale * (event.key === '-' ? 1 / 1.5 : 1.5));
     }
   });
-  dialog.addEventListener('click', event => { if (event.target === dialog) dialog.close(); });
+  // Only a press on the backdrop: dragging a text selection out of the message ends with a click here too.
+  let pressed = null;
+  dialog.addEventListener('pointerdown', event => { pressed = event.target; });
+  dialog.addEventListener('click', event => { if (event.target === dialog && pressed === dialog) dialog.close(); });
   dialog.onclose = () => { panZoom.destroy(); dialog.remove(); closed?.(); };
   app.append(dialog); show(); dialog.showModal();
 }

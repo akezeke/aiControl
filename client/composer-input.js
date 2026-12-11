@@ -1,6 +1,6 @@
 // iOS Safari keeps the layout viewport full height under the keyboard: interactive-widget=resizes-content
-// is in WebKit but not yet in Safari. While a field has focus, fit the panel to the visual viewport, so the
-// composer sits on the keyboard. Once a browser resizes the layout viewport this returns null and CSS sizes it.
+// is in WebKit but not yet in Safari. While a field has focus, fit its panel (or the image viewer) to the visual
+// viewport, so the composer sits on the keyboard. Once a browser resizes the layout viewport this returns null and CSS sizes it.
 // Blur restores the CSS size at once, since iOS 26.0 can keep reporting a short viewport after the keyboard.
 export function keyboardFrame(viewport, layoutHeight, typing) {
   if (!viewport || !typing || Math.abs(viewport.scale - 1) > 0.01 || layoutHeight - viewport.height < 1) return null;
@@ -11,11 +11,12 @@ export function followKeyboard(viewport = globalThis.visualViewport) {
   let frame;
   const sync = () => {
     frame = null;
-    const panel = document.querySelector('#panel'); if (!panel) return;
     const field = document.activeElement;
-    const typing = panel.contains(field) && !!field?.matches?.('input:not([type=file]), textarea, select');
-    const { top = '', height = '' } = keyboardFrame(viewport, innerHeight, typing) || {};
-    if (panel.style.top !== top || panel.style.height !== height) {
+    for (const panel of [document.querySelector('#panel'), document.querySelector('.shot-viewer[open]')]) {
+      if (!panel) continue;
+      const typing = panel.contains(field) && !!field?.matches?.('input:not([type=file]), textarea, select');
+      const { top = '', height = '' } = keyboardFrame(viewport, innerHeight, typing) || {};
+      if (panel.style.top === top && panel.style.height === height) continue;
       Object.assign(panel.style, { top, height });
       panel.style.setProperty('--chat-height', height || '100dvh');
       panel.toggleAttribute('data-keyboard', !!height);
