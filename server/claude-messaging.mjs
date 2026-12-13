@@ -111,7 +111,7 @@ export function trustMenu(screen = '') {
 // the question is the row above them and the details what the dialog shows above that, up to its top rule.
 export function terminalDialog(screen = '') {
   const rows = screen.split('\n').map(row => row.replaceAll(' ', ' ').trimEnd()), option = row => /^\s*(?:❯\s*)?(\d)\.\s+(\S.*)$/.exec(row);
-  const picker = resumePicker(rows);
+  const picker = resumePicker(rows) || selectMenu(rows);
   if (picker) return picker;
   // Some dialogs (/model's "Switch model?") draw no Esc footer; then the options end the screen and one is selected.
   const esc = rows.findLastIndex(row => /\bEsc to (?:cancel|exit)\b/i.test(row)), footer = esc >= 0 ? esc : rows.findLastIndex(row => row.trim()) + 1;
@@ -150,6 +150,23 @@ function resumePicker(rows) {
     options.push(`${title[2].trim()} · ${meta[1].trim()}`); i++;
   }
   return selected < 0 ? null : { question: rows[top].trim(), details: '', options, selected };
+}
+// A menu without numbers, picked with arrow keys and Enter ("This session belongs to another organization" when the login
+// changed): a ❯ row and the rows indented like its label, above an "Enter to confirm" footer. The question is the
+// dialog's first row under its top rule, the details the rows between it and the options. Numbered menus with this footer
+// (the trust question) are left to number keys. ponytail: an option Ink wraps onto a second row reads as two options.
+function selectMenu(rows) {
+  const footer = rows.findLastIndex(row => /\bEnter to confirm\b/.test(row));
+  const cursor = rows.findLastIndex((row, i) => i < footer && /^\s*❯\s+\S/.test(row));
+  if (cursor < 0) return null;
+  const col = /^\s*❯\s+/.exec(rows[cursor])[0].length, item = i => i === cursor || /^ *$/.test(rows[i].slice(0, col)) && /\S/.test(rows[i][col] || '');
+  let start = cursor, end = cursor + 1;
+  while (start > 0 && item(start - 1)) start--;
+  while (end < footer && item(end)) end++;
+  const options = rows.slice(start, end).map(row => row.slice(col).trim()), top = rows.findLastIndex((row, i) => i < start && /^\s*[─▔]{8,}\s*$/.test(row));
+  const [question, ...details] = rows.slice(top + 1, start).map(row => row.trim()).filter(Boolean);
+  if (options.length < 2 || options.some(option => /^\d\.\s/.test(option)) || top < 0 || start - top > 25 || !question) return null;
+  return { question: question.slice(0, 300), details: details.join('\n').slice(0, 4000), options, selected: cursor - start };
 }
 export const dialogKey = dialog => JSON.stringify([dialog.question, dialog.details, dialog.options]);
 // A captured screen's rows without what's drawn dim (SGR 2), which is how Claude draws its placeholder ('Try "…"').
@@ -309,7 +326,7 @@ export class ClaudeMessaging {
     const steps = want - dialog.selected, target = dialog.options[want];
     try {
       if (steps) await this.tmux(['send-keys', '-t', dialog.pane, ...Array(Math.abs(steps)).fill(steps > 0 ? 'Down' : 'Up')]);
-      if (!await this.until(async () => { const now = await this.dialog(record); return now?.options[now.selected] === target; }, this.settleMs)) throw fail('Could not select that session. Check Claude’s terminal.', 409);
+      if (!await this.until(async () => { const now = await this.dialog(record); return now?.options[now.selected] === target; }, this.settleMs)) throw fail('Could not select that option. Check Claude’s terminal.', 409);
       await this.tmux(['send-keys', '-t', dialog.pane, 'Enter']);
     } catch (error) { throw error.status ? error : fail('Could not reach Claude’s tmux pane.', 503); }
     return { ok: true };

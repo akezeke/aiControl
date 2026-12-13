@@ -269,7 +269,7 @@ export class ClaudeAdapter {
     if (current?.key === key && this.store.list().some(request => request.id === current.requestId)) return;
     this.dropTerminalPrompt(id);
     if (!dialog || (answered?.key === key && Date.now() - answered.at < 5000)) return;
-    const source = `claude-tty:${randomUUID()}`, actions = dialog.options.map((label, i) => ({ value: String(i + 1), label: label.slice(0, 80), ...(i ? {} : { primary: true }) }));
+    const source = `claude-tty:${randomUUID()}`, actions = dialog.options.map((label, i) => ({ value: String(i + 1), label: label.slice(0, 80), ...(i || dialog.selected !== undefined ? {} : { primary: true }) }));
     const requestId = this.store.add({ provider: 'claude', sessionId: `claude:${id}`, kind: 'permission', title: dialog.question, details: dialog.details, actions }, async answer => {
       await this.messaging.choose(await this.record(id, true), dialog, Number(answer.decision));
       this.terminalPrompts.delete(id); this.answeredPrompts.set(id, { key, at: Date.now() });

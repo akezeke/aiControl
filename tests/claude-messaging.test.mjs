@@ -547,7 +547,17 @@ test('a numbered dialog on Claude’s screen reads as its question, details and 
   messaging.dialog = async () => ({ ...terminalDialog(resume(sel)), pane: '%1' });
   assert.deepEqual(await messaging.choose(record, await messaging.dialog(), 3), { ok: true });
   assert.deepEqual(keys, ['Down', 'Down', 'Enter']);
-  for (const screen of ['────\n❯ \n────', 'Steps:\n1. Build\n2. Test', 'Pick one\n❯ 1. Yes\n  3. No\nEsc to cancel', '────────\n❯ 1. Only\nEsc to cancel']) assert.equal(terminalDialog(screen), null);
+  // A menu without numbers (switching accounts) takes arrow keys too; its title is the question.
+  const org = sel => ['∷ This session belongs to another account, so nothing was sent.', '', '▔▔▔▔▔▔▔▔▔▔', '  This session belongs to another organization', '', '  Started as    a@example.com', '  Logged in as  a@example.com (Org)', '',
+    ...['Exit Claude Code', 'Change login', 'Copy to a@example.com (Org) and continue'].map((label, i) => (i === sel ? '  ❯ ' : '    ') + label), '', '', '  Enter to confirm · Esc to exit'].join('\n');
+  assert.deepEqual(terminalDialog(org(0)), { question: 'This session belongs to another organization', details: 'Started as    a@example.com\nLogged in as  a@example.com (Org)', selected: 0,
+    options: ['Exit Claude Code', 'Change login', 'Copy to a@example.com (Org) and continue'] });
+  sel = 0; keys.length = 0; messaging.dialog = async () => ({ ...terminalDialog(org(sel)), pane: '%1' });
+  assert.deepEqual(await messaging.choose(record, await messaging.dialog(), 3), { ok: true });
+  assert.deepEqual(keys, ['Down', 'Down', 'Enter']);
+  // Claude's numbered trust question has the same footer and still answers with its number key.
+  assert.equal(terminalDialog(['────────', ' Do you trust the files in this folder?', '', ' ❯ 1. Yes, proceed', '   2. No, exit', '', ' Enter to confirm · Esc to exit'].join('\n')).selected, undefined);
+  for (const screen of ['────\n❯ \n────', 'Steps:\n1. Build\n2. Test', '────────\n  Pick\n  ❯ Only\n  Enter to confirm', 'Pick one\n❯ 1. Yes\n  3. No\nEsc to cancel', '────────\n❯ 1. Only\nEsc to cancel']) assert.equal(terminalDialog(screen), null);
 });
 
 test('a dialog Claude draws without a hook is offered from its tmux pane and answered with its number key', async t => {
