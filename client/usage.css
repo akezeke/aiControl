@@ -9,6 +9,8 @@
 .usage-windows { display: flex; align-items: center; flex: 1; gap: 14px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .usage-window { display: grid; grid-template-columns: max-content minmax(20px, 1fr) max-content max-content; align-items: center; gap: 5px; flex: 1 0 128px; min-width: 128px; font-size: 11px; line-height: 22px; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; }
 .usage-window.usage-wide { flex-basis: 170px; min-width: 170px; }
+/* A model's weekly cap resets with the weekly window, so it has no reset column. */
+.usage-window.usage-slim { grid-template-columns: max-content minmax(20px, 1fr) max-content; flex-basis: 84px; min-width: 84px; }
 .usage-account:has(.usage-cost) .usage-windows { flex-wrap: wrap; gap: 2px 14px; }
 .usage-cost { display: flex; align-items: center; gap: 8px; flex: 1 1 105px; font-size: 11px; line-height: 22px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 :root .usage-account .usage-cost .usage-percent { display: inline; }
@@ -28,7 +30,20 @@
 .usage-state, .usage-expired .usage-reset { color: var(--warn); }
 .usage-state { font-size: 10px; text-transform: uppercase; letter-spacing: .05em; }
 :is(.usage-stale, .usage-expired) .usage-meter { opacity: .55; }
-@media (max-width: 640px) { .usage-account { gap: 8px; padding: 4px 10px; } .usage-windows { gap: 10px; } .usage-window { flex-basis: 118px; min-width: 118px; } }
+@media (max-width: 640px) {
+  .usage-account { gap: 8px; padding: 4px 8px; }
+  /* An account's name moves over its gauges so three gauges fit beside the logo. */
+  .usage-account:has(> .usage-tag:not(:empty)) { flex-wrap: wrap; row-gap: 0; }
+  .usage-tag { order: -1; flex: 1 0 100%; padding-left: 32px; line-height: 14px; }
+  .usage-tag:empty { display: none; }
+  /* Each bar runs under its gauge's text, so a gauge is as wide as its text plus an equal share of the rest; only a row that can't fit scrolls. */
+  .usage-windows:has(> .usage-window) { display: grid; grid-auto-flow: column; gap: 10px; }
+  .usage-window, .usage-window.usage-wide, .usage-window.usage-slim { min-width: min-content; grid-template-columns: max-content minmax(max-content, 1fr) max-content; grid-template-areas: 'label percent reset' 'meter meter meter'; gap: 2px 4px; line-height: 16px; }
+  .usage-window > .usage-label { grid-area: label; }
+  .usage-window > .usage-percent { grid-area: percent; }
+  .usage-window > .usage-reset { grid-area: reset; }
+  .usage-window > .usage-meter { grid-area: meter; min-width: 0; height: 4px; }
+}
 /* Projected past 100% by the reset at the current rate. */
 .usage-pace .usage-percent { color: var(--warn); }
 .usage-pace .usage-percent::after { content: '↗'; margin-left: 1px; }

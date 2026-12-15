@@ -178,6 +178,15 @@
   :is(.usage-stale, .usage-expired) .usage-orb { opacity: .55; }
   .usage-state, .usage-expired .usage-reset { color: var(--text-3); }
   .usage-tag { font-family: var(--mono); text-transform: uppercase; letter-spacing: .06em; font-size: 10px; }
+  /* Phones: the ring beside its name and percent, with the reset under them, so three fit in a row. */
+  @media (max-width: 640px) {
+    .usage-window, .usage-window.usage-wide, .usage-window.usage-slim { grid-template-columns: 22px max-content minmax(max-content, 1fr); grid-template-areas: 'orb label percent' 'orb reset reset'; gap: 0 4px; line-height: 12px; }
+    .usage-window > .usage-orb { grid-area: orb; align-self: center; }
+    .usage-window > :is(.usage-label, .usage-percent, .usage-reset) { line-height: 12px; }
+    .usage-window > .usage-reset { justify-self: start; }
+    .usage-window, .usage-window.usage-wide, .usage-window.usage-slim { display: grid; }
+    .usage-window > .usage-reset { margin-left: 0; }
+  }
   .spend-row .usage-meter { height: 6px; border-radius: 3px; background: var(--sunken); color: var(--accent); box-shadow: inset 0 1px 1px var(--key-drop); }
   /* The OpenCode spend HUD: a readout on the desk, cobalt bars on a recessed rail. */
   .spend-panel { --spend-color: var(--accent); --spend-cache: var(--ok); background: var(--panel); border-color: var(--line); border-radius: var(--radius); box-shadow: inset 0 1px var(--key-hi), 0 2px 0 var(--key-edge); }

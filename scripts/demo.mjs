@@ -125,9 +125,9 @@ pending(claudeRequest({ hook_event_name: 'PermissionRequest', session_id: sessio
 const weekStart = (() => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - 4).getTime(); })();
 const usageWindow = (id, label, usedPercent, resetMinutes, scope = '') => ({ id, label, scope, usedPercent, resetsAt: now + resetMinutes * min });
 const usage = [
-  { provider: 'codex', name: 'Codex', windows: [usageWindow('codex:primary', '5-hour', 38, 134), usageWindow('codex:secondary', 'Weekly', 21, 4 * 1440)], updatedAt: now, status: 'ready', detail: '' },
-  { provider: 'claude', name: 'Claude Code', windows: [usageWindow('five_hour', '5-hour', 64, 71), usageWindow('seven_day', 'Weekly', 47, 2 * 1440)], updatedAt: now, status: 'ready', detail: '' },
-  { provider: 'claude', label: 'work', name: 'Claude Code · work', windows: [usageWindow('five_hour', '5-hour', 22, 188), usageWindow('seven_day', 'Weekly', 31, 5 * 1440)], updatedAt: now, status: 'ready', detail: '' },
+  { provider: 'codex', name: 'Codex', windows: [usageWindow('codex:primary', '5-hour', 38, 134), usageWindow('codex:secondary', 'Weekly', 21, 4 * 1440), usageWindow('codex:images', '1-day', 60, 9 * 60, 'Images 3/5')], updatedAt: now, status: 'ready', detail: '' },
+  { provider: 'claude', name: 'Claude Code', windows: [usageWindow('five_hour', '5-hour', 64, 71), usageWindow('seven_day', 'Weekly', 47, 2 * 1440), usageWindow('weekly:fable', 'Weekly', 71, 2 * 1440, 'Fable')], updatedAt: now, status: 'ready', detail: '' },
+  { provider: 'claude', label: 'work', name: 'Claude Code · work', windows: [usageWindow('five_hour', '5-hour', 22, 188), usageWindow('seven_day', 'Weekly', 31, 5 * 1440), usageWindow('weekly:fable', 'Weekly', 100, 5 * 1440, 'Fable')], updatedAt: now, status: 'ready', detail: '' },
   {
     provider: 'opencode', name: 'OpenCode', windows: [], updatedAt: now, status: 'ready', detail: 'OpenCode estimates for recorded sessions.', estimated: true,
     periods: [{ id: 'today', label: 'Today', usd: 2.41, input: 412_000, output: 61_000, cacheRead: 1_900_000, cacheWrite: 180_000 }, { id: 'month', label: 'Month', usd: 38.7, input: 6_100_000, output: 902_000, cacheRead: 31_000_000, cacheWrite: 2_800_000 }],

@@ -265,8 +265,10 @@
     .stats { display: none; }
     .toolbar { gap: 20px; }
     .usage-account { flex-wrap: wrap; gap: 4px 12px; padding: 4px 8px; }
-    .usage-windows { flex-wrap: wrap; overflow: visible; }
-    .usage-window { flex: 1 0 100%; min-width: 0; }
+    /* A gauge to a line, its bar a fixed run of studs. */
+    .usage-windows:has(> .usage-window) { display: flex; flex-wrap: wrap; overflow: visible; }
+    .usage-window, .usage-window.usage-wide, .usage-window.usage-slim { flex: 1 0 100%; min-width: 0; grid-template-columns: max-content minmax(20px, 1fr) max-content max-content; grid-template-areas: none; line-height: 22px; }
+    .usage-window > * { grid-area: auto; }
     .usage-meter { width: 160px; }
     .spend-panel { grid-template-columns: minmax(0, 1fr); grid-template-areas: 'heading' 'budget' 'totals' 'chart' 'reserve' 'mix'; }
     .spend-totals { grid-auto-flow: column; justify-content: start; gap: 24px; }

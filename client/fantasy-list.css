@@ -224,7 +224,14 @@
   :root[data-theme=fantasy] .session-card:is(:hover, :focus-visible)::after { left: -6px; }
   :root[data-theme=fantasy] .session-title { font-size: 16px; }
   :root[data-theme=fantasy] .branch { display: none; }
-  :root[data-theme=fantasy] .usage-accounts { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  :root[data-theme=fantasy] {
+    .usage-accounts { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    /* Each gauge as wide as its text, so three fit beside the logo. */
+    .usage-windows:has(> .usage-window) { gap: 8px; }
+    .usage-window, .usage-window.usage-wide, .usage-window.usage-slim { min-width: min-content; font-size: 12px; }
+    .usage-reset { font-size: 12px; }
+    .usage-tag { flex: 1 0 100%; padding: 0 0 2px 32px; }
+  }
 }
 
 /* The title screen: the party squaring up to a wyvern (baked by fantasy-title.html), the crest and a gold wordmark over the canopy,

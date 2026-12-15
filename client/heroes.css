@@ -90,8 +90,10 @@
   .usage-account + .usage-account { border: 0; }
   .usage-logo { position: relative; flex-basis: 31px; height: 40px; padding-top: 17px; color: #fff2c9; font-size: 13px; text-shadow: 1px 1px #000, -1px -1px #000; background: url('/heroes-theme.webp') center / 31px 39px no-repeat; }
   .usage-logo.claude { color: #ffe6a2; font-size: 16px; }
-  .usage-windows { gap: 15px; padding-block: 1px; }
-  .usage-window, .usage-window.usage-wide { position: relative; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 0 6px; flex: 1 0 130px; min-width: 130px; padding: 0 1px 5px; line-height: 19px; }
+  .usage-windows { gap: 12px; padding-block: 1px; }
+  .usage-window, .usage-window.usage-wide { position: relative; grid-template-columns: max-content minmax(0, 1fr) max-content; gap: 0 6px; flex: 1 1 112px; min-width: 96px; padding: 0 1px 5px; line-height: 19px; }
+  /* A model's cap is a short vial: no reset, and it doesn't grow with the others. */
+  .usage-window.usage-slim { flex: 0 1 76px; min-width: 64px; }
   .usage-label { grid-column: 1; grid-row: 1; color: #d9c28c; font: 700 11px/19px var(--display); }
   .usage-percent { grid-column: 2; grid-row: 1; justify-self: end; color: #fff0bf; }
   .usage-reset { grid-column: 3; grid-row: 1; font-size: 10px; }
@@ -298,12 +300,13 @@
     .login-card { padding: 30px 22px; border-image: var(--f48); }
     .usage-accounts { padding: 10px 9px; gap: 8px; border-image: var(--f24); }
     .usage-account { gap: 6px; padding-inline: 0; }
-    .usage-windows { gap: 8px; }
+    /* Three vials share the row evenly. */
+    .usage-windows:has(> .usage-window) { grid-auto-columns: minmax(0, 1fr); gap: 8px; }
     .usage-logo { flex-basis: 22px; background-size: 22px 30px; }
-    .usage-window, .usage-window.usage-wide { flex-basis: 105px; min-width: 105px; gap: 0 3px; }
+    .usage-window, .usage-window.usage-wide, .usage-window.usage-slim { min-width: 0; gap: 0 3px; }
     .usage-window::before, .usage-window::after { width: 16px; background-size: 16px 27px; }
     .usage-meter { margin-inline: 8px; width: calc(100% - 16px); }
-    .usage-tag { flex-basis: 4ch; font-size: 10px; }
+    .usage-tag { padding-left: 28px; font-size: 10px; }
     .request-box { padding: 16px; border-image: var(--f24); }
     .history-viewport { padding-inline: max(15px, env(safe-area-inset-left)) max(15px, env(safe-area-inset-right)); }
     .recent-messages::before, .recent-messages::after { width: 8px; background-size: 8px 22px; }

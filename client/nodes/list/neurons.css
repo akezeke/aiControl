@@ -179,6 +179,13 @@
   .usage-full .usage-orb { color: var(--danger); }
   .usage-reset { justify-self: end; }
   .usage-label { font-family: var(--mono); }
+  /* Phones: the ring beside its name and percent, with the reset under them, so three fit in a row. */
+  @media (max-width: 640px) {
+    .usage-window, .usage-window.usage-wide, .usage-window.usage-slim { grid-template-columns: 22px max-content minmax(max-content, 1fr); grid-template-areas: 'orb label percent' 'orb reset reset'; gap: 0 4px; line-height: 12px; }
+    .usage-window > .usage-orb { grid-area: orb; align-self: center; }
+    .usage-window > :is(.usage-label, .usage-percent, .usage-reset) { line-height: 12px; }
+    .usage-window > .usage-reset { justify-self: start; }
+  }
 
   /* The OpenCode spend HUD: its reserve and token rail are axons in myelin; the days are vesicles rising off them. */
   .spend-reserve { height: 6px; border-radius: 99px; background: repeating-linear-gradient(90deg, #ffffff0c 0 13px, transparent 13px 15px), var(--sunken); box-shadow: inset 0 1px 2px #000; }

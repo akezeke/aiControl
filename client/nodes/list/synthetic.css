@@ -114,6 +114,11 @@
   .usage-meter::-webkit-progress-value { background: transparent; border-radius: 0; box-shadow: 0 0 0 100vw #010507d4; }
   .usage-meter::-moz-progress-bar { background: transparent; border-radius: 0; box-shadow: 0 0 0 100vw #010507d4; }
   .usage-percent { padding: 0 4px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--line); line-height: 18px; }
+  @media (max-width: 640px) {
+    .usage-account { padding-inline: 8px; }
+    .usage-windows:has(> .usage-window) { gap: 8px; }
+    .usage-window > .usage-percent { padding: 0 3px; line-height: 16px; }
+  }
   .plan-meter { height: 6px; border-radius: 0; background: var(--leds); }
   .plan-meter::-webkit-progress-bar { background: var(--leds); border-radius: 0; }
   .plan-meter::-webkit-progress-value { background: repeating-linear-gradient(90deg, currentColor 0 4px, transparent 4px 6px); border-radius: 0; }
