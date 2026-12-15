@@ -64,6 +64,21 @@ test('Claude percentages are not multiplied again, and absent windows are not pr
   assert.throws(() => claudeUsageWindows({ error: 'bad response' }), /did not return/);
 });
 
+test('Claude model caps come from limits[], once, and only when complete', () => {
+  const reset = '2026-10-27T14:00:00Z';
+  const fable = { kind: 'weekly_scoped', group: 'weekly', percent: 14, percent_precise: 13.7, resets_at: reset, scope: { model: { id: null, display_name: 'Fable' }, surface: null } };
+  const reply = (limits, extra = {}) => ({ five_hour: { utilization: 22, resets_at: reset }, seven_day: { utilization: 9, resets_at: reset }, seven_day_opus: null, ...extra, limits });
+  const base = [{ kind: 'session', percent: 22, resets_at: reset, scope: null }, { kind: 'weekly_all', percent: 9, resets_at: reset, scope: null }];
+  const windows = claudeUsageWindows(reply([...base, fable]));
+  assert.deepEqual(windows.map(w => [w.id, w.label, w.scope, w.usedPercent]), [['five_hour', '5-hour', '', 22], ['seven_day', 'Weekly', '', 9], ['weekly:fable', 'Weekly', 'Fable', 14]]);
+  assert.equal(windows[2].resetsAt, now + 2 * 3600_000);
+  assert.equal(claudeUsageWindows(reply(null)).length, 2);
+  assert.equal(claudeUsageWindows(reply([...base, { ...fable, scope: null }])).length, 2);
+  assert.equal(claudeUsageWindows(reply([...base, { ...fable, percent: '14' }])).length, 2);
+  const opus = claudeUsageWindows(reply([...base, { ...fable, scope: { model: { display_name: 'Opus' } } }], { seven_day_opus: { utilization: 5, resets_at: null } }));
+  assert.equal(opus.filter(w => w.scope === 'Opus').length, 1);
+});
+
 test('usage polls on startup and every five minutes; dashboard snapshots never make provider requests', async t => {
   t.mock.timers.enable({ apis: ['setInterval', 'Date'], now });
   let reads = 0;

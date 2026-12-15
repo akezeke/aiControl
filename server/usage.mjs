@@ -78,12 +78,23 @@ export class CodexImageCount {
 
 export function claudeUsageWindows(data) {
   if (!data || typeof data !== 'object' || !Object.keys(data).some(key => /^(five_hour|seven_day(?:_[a-z0-9_]+)?)$/.test(key))) throw unavailable('Claude did not return usage limits.');
-  return Object.entries(data).flatMap(([id, window]) => {
+  const resetsAt = value => timestamp(typeof value === 'string' ? Date.parse(value) : null);
+  const windows = Object.entries(data).flatMap(([id, window]) => {
     if (!/^(five_hour|seven_day(?:_[a-z0-9_]+)?)$/.test(id) || !percent(window?.utilization)) return [];
     const scope = { seven_day_opus: 'Opus', seven_day_sonnet: 'Sonnet', seven_day_oauth_apps: 'OAuth apps', seven_day_overage_included: 'Included extra usage' }[id]
       || (id.startsWith('seven_day_') ? id.slice(10).replaceAll('_', ' ') : '');
-    return [{ id, label: id === 'five_hour' ? '5-hour' : 'Weekly', scope, usedPercent: window.utilization, resetsAt: timestamp(typeof window.resets_at === 'string' ? Date.parse(window.resets_at) : null) }];
+    return [{ id, label: id === 'five_hour' ? '5-hour' : 'Weekly', scope, usedPercent: window.utilization, resetsAt: resetsAt(window.resets_at) }];
   });
+  // Per-model weekly caps such as Fable's are reported only in limits[];
+  // a model the older seven_day_<model> keys already cover is skipped.
+  const named = new Set(windows.map(window => window.scope.toLowerCase()));
+  for (const entry of Array.isArray(data.limits) ? data.limits : []) {
+    const scope = entry?.scope?.model?.display_name || entry?.scope?.surface?.display_name;
+    if (entry?.kind !== 'weekly_scoped' || !percent(entry.percent) || typeof scope !== 'string' || !scope.trim() || named.has(scope.toLowerCase())) continue;
+    named.add(scope.toLowerCase());
+    windows.push({ id: `weekly:${scope.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`, label: 'Weekly', scope, usedPercent: entry.percent, resetsAt: resetsAt(entry.resets_at) });
+  }
+  return windows;
 }
 
 // Credentials stay on the server. Read the current CLI token on every refresh;
