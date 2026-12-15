@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { clipboardLines, copyText, createKitchenBoards, dailyLines, drawClipboard, drawScoreboard, drawScores, drawWhiteboard, usedUp } from '../client/office/boards.js';
+import { clipboardLines, copyText, createKitchenBoards, dailyLines, drawClipboard, drawScoreboard, drawScores, drawSign, drawWhiteboard, usedUp } from '../client/office/boards.js';
 import { GAMES } from '../client/office/leaderboard.js';
 import { challenges } from '../client/office/daily.js';
 import { ITEMS, MONDAY } from '../client/office/levels.js';
@@ -46,9 +46,18 @@ test('the whiteboard writes Week and a model\'s weekly cap by name, its bars cle
   assert.ok(lowest <= 512 - 20, `drew at ${lowest}`);
 });
 
-test('the coffee machine runs empty when Fable\'s weekly cap is used up', () => {
-  const now = Date.now();
-  assert.deepEqual(usedUp([{ provider: 'claude', windows: [{ label: '5-hour', usedPercent: 10, resetsAt: now + 60_000 }, { id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 100, resetsAt: now + 2 * 1440 * 60_000 }] }], now).map(item => item.provider), ['claude']);
+test('the coffee machine runs empty when Fable\'s weekly cap is used up, and names Fable so it doesn\'t read as all of Claude', () => {
+  const now = Date.now(), days = n => now + n * 1440 * 60_000, fable = { id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 100, resetsAt: days(2) };
+  const empty = usedUp([{ provider: 'claude', windows: [{ label: '5-hour', usedPercent: 10, resetsAt: now + 60_000 }, fable] }], now);
+  assert.deepEqual(empty, [{ provider: 'claude', back: 'back in 2d', model: 'Fable' }]);
+  assert.deepEqual(usedUp([{ provider: 'claude', windows: [{ label: '5-hour', usedPercent: 100, resetsAt: days(3) }, fable] }], now), [{ provider: 'claude', back: 'back in 3d' }], 'the whole account out names no model');
+  // About half an em a letter, as Comic Neue measures; the line starts past the mark, at 66.
+  const lines = [], g = new Proxy({}, { get: (t, k) => k === 'fillText' ? text => lines.push([text, parseFloat(t.font)]) : k === 'measureText' ? text => ({ width: String(text).length * parseFloat(t.font) * .5 }) : k in t ? t[k] : () => {}, set: (t, k, v) => { t[k] = v; return true; } });
+  drawSign({ g, width: 256, height: 192 }, [...empty, { provider: 'codex', back: 'back 14:30' }]);
+  const named = lines.find(([text]) => text === 'Fable back in 2d'), plain = lines.find(([text]) => text === 'back 14:30');
+  assert.ok(named, lines.map(([text]) => text).join(' | '));
+  assert.ok(66 + named[0].length * named[1] * .5 <= 256 - 8, `${named[1]}px runs off the sign`);
+  assert.equal(plain[1], 32, 'a line that fits keeps its size');
 });
 
 test('the whiteboard writes OpenCode\'s spend: its budget with a bar, or only its spend without one', () => {

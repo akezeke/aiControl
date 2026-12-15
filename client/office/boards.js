@@ -98,27 +98,32 @@ export function drawWhiteboard({ g, width: w, height: h }, usage, providers, err
   if (slow) { g.save(); g.translate(w - 40, 66); g.rotate(-0.08); g.textAlign = 'right'; g.fillStyle = INK.red; g.font = `46px ${SHARPIE}`; g.fillText('slow down!', 0, 0); g.restore(); }
 }
 
-// Accounts with a usage window used up, each with when it's back (the last of its full windows to reset).
+// Accounts with a usage window used up, each with when it's back (the last of its full windows to reset), and the model when only
+// a model's weekly cap is used up, since the account's other models still run.
 export function usedUp(usage, now = Date.now()) {
   return (usage || []).flatMap(account => {
     const full = (account.windows || []).filter(window => window.usedPercent >= 100 && !usageWindowView(window, now).expired);
     if (!full.length) return [];
     const last = full.reduce((a, b) => (b.resetsAt || 0) > (a.resetsAt || 0) ? b : a), short = usageWindowView(last, now).resetShortText;
-    return [{ provider: account.provider, back: short === '—' ? 'back soon' : short.includes(':') ? `back ${short}` : `back in ${short}` }];
+    const back = short === '—' ? 'back soon' : short.includes(':') ? `back ${short}` : `back in ${short}`;
+    return [full.every(window => usageWindowView(window, now).slim) ? { provider: account.provider, back, model: [...new Set(full.map(window => window.scope))].join('/') } : { provider: account.provider, back }];
   });
 }
 
-// The coffee machine's sign: EMPTY, then the agent's mark and when it's back, one line each.
-function drawSign({ g, width: w, height: h }, empty) {
+// The coffee machine's sign: EMPTY, then the agent's mark and when it's back (the model first, for a model's cap), one line each,
+// written smaller when it would run off the sign.
+export function drawSign({ g, width: w, height: h }, empty) {
   g.fillStyle = '#fffdf5'; g.fillRect(0, 0, w, h);
   g.fillStyle = '#e8e2c8bb'; g.fillRect(-10, 6, 70, 22); g.fillRect(w - 60, 6, 70, 22);
   g.lineCap = 'round'; g.fillStyle = INK.red; g.strokeStyle = INK.red; g.lineWidth = 5; g.textAlign = 'center';
   g.font = `bold 62px ${MARKER}`; g.fillText('EMPTY', w / 2, 86); scribble(g, 34, 98, w - 34, 96);
-  empty.slice(0, 2).forEach(({ provider, back }, i) => {
+  empty.slice(0, 2).forEach(({ provider, back, model }, i) => {
     const y = 140 + i * 44 - (empty.length > 1 ? 10 : 0);
     g.textAlign = 'left'; g.font = `bold 34px ${MARKER}`;
     g.fillStyle = provider === 'claude' ? '#d97757' : INK.black; g.fillText(provider === 'claude' ? '✳' : provider === 'codex' ? '⌘' : '•', 24, y);
-    g.fillStyle = INK.black; g.font = `32px ${MARKER}`; g.fillText(back, 66, y);
+    const text = model ? `${model} ${back}` : back;
+    g.font = `32px ${MARKER}`; const size = Math.min(32, Math.floor(32 * (w - 74) / g.measureText(text).width));
+    g.fillStyle = INK.black; g.font = `${size}px ${MARKER}`; g.fillText(text, 66, y);
   });
   g.textAlign = 'left';
 }

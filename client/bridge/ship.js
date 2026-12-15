@@ -12,8 +12,8 @@ function limitsOf(usage, now) {
   for (const account of usage || []) for (const window of account.windows || []) {
     if (!Number.isFinite(window.usedPercent)) continue;
     // An expired window is waiting for a refresh, so its old figure says nothing about now.
-    const live = !usageWindowView(window, now).expired;
-    limits.push({ provider: account.provider, label: account.label || account.name, id: window.id, window: window.label, scope: window.scope, usedPercent: window.usedPercent, resetsAt: window.resetsAt, near: live && window.usedPercent >= NEAR, full: live && window.usedPercent >= FULL });
+    const view = usageWindowView(window, now), live = !view.expired;
+    limits.push({ provider: account.provider, label: account.label || account.name, id: window.id, window: window.label, scope: window.scope, model: view.slim, usedPercent: window.usedPercent, resetsAt: window.resetsAt, near: live && window.usedPercent >= NEAR, full: live && window.usedPercent >= FULL });
   }
   return limits;
 }
@@ -24,10 +24,11 @@ export const roster = sessions => sessions.filter(session => !session.parentId |
 export function shipState(snapshot, now) {
   const sessions = snapshot?.sessions || [], limits = limitsOf(snapshot?.usage, now);
   const waiting = sessions.filter(isWaiting).sort(compareSessions), working = sessions.filter(session => session.status === 'working' && !session.parentId).length;
-  const limit = limits.some(item => item.full);
+  // The account's own limits stop everything. A model's weekly cap stops only that model, for days, so a session waiting on you hails over it.
+  const stopped = limits.some(item => item.full && !item.model), capped = limits.some(item => item.full);
+  const mode = stopped || capped && !waiting.length ? 'limit' : waiting.length ? 'hail' : working ? 'warp' : 'orbit';
   return {
-    mode: limit ? 'limit' : waiting.length ? 'hail' : working ? 'warp' : 'orbit',
-    warp: limit ? 0 : working, waiting: waiting.length, next: waiting[0] || null, roster: roster(sessions), limits,
+    mode, warp: mode === 'limit' ? 0 : working, waiting: waiting.length, next: waiting[0] || null, roster: roster(sessions), limits,
   };
 }
 

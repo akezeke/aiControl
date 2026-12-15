@@ -13,6 +13,13 @@ test('a model\'s weekly cap used up stops the ship like any other limit', () => 
   assert.equal(state.mode, 'limit');
   assert.deepEqual(state.limits.map(limit => [limit.id, limit.scope]), [[undefined, undefined], ['weekly', undefined], ['weekly:fable', 'Fable']]);
 });
+test('a session waiting on you hails over a model\'s weekly cap, which stops only that model', () => {
+  const windows = [{ label: '5-hour', usedPercent: 10, resetsAt: 9e15 }, { id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 100, resetsAt: 9e15 }];
+  const state = shipState({ sessions: [s('a', 'working'), s('b', 'permission')], usage: [{ provider: 'claude', label: 'Max', windows }] }, 0);
+  assert.equal(state.mode, 'hail');
+  assert.equal(state.warp, 1);
+  assert.equal(state.limits.find(limit => limit.full)?.scope, 'Fable', 'the cap still reads as used up');
+});
 test('mode priority', () => {
   assert.equal(shipState({ sessions: [] }, 0).mode, 'orbit');
   assert.equal(shipState({ sessions: [s('a', 'working')] }, 0).mode, 'warp');
