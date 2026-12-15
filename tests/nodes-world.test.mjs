@@ -48,6 +48,12 @@ test('usage windows become 0..1 gauges', () => {
   assert.deepEqual(account.windows.map(w => [w.label, w.used]), [['5h', .64], ['week', 1]]);
 });
 
+test('a model\'s weekly cap shows as its initial, named in full', () => {
+  const [account] = usageOf([{ provider: 'claude', name: 'Claude Code', windows: [{ label: '5-hour', usedPercent: 22, resetsAt: 1 }, { id: 'weekly', label: 'Weekly', usedPercent: 9 }, { id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 14 }] }]);
+  assert.deepEqual(account.windows.map(w => w.label), ['5h', 'week', 'F']);
+  assert.equal(account.windows[2].title, 'Weekly · Fable');
+});
+
 test('a poll that says nothing new leaves the board still', () => {
   const world = createWorld(), list = () => [session('a'), session('b', { project: 'web' })];
   world.sync({ sessions: list() }); const version = world.version;

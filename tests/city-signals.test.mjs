@@ -72,6 +72,11 @@ test('a power plant always says whose it is, with its usage when there is any', 
   assert.equal(tag([windowOf('5-hour', 80, 60)]).high, true);
   assert.equal(tag([windowOf('5-hour', 79, 60)]).high, false);
 });
+test('a plant\'s title names a model\'s weekly cap in full', () => {
+  const windows = [windowOf('5-hour', 22, 60), { ...windowOf('Weekly', 9, 60 * 96), id: 'weekly' }, { ...windowOf('Weekly', 14, 60 * 96), id: 'weekly:fable', scope: 'Fable' }];
+  const lines = plantTag({ provider: 'claude', name: 'Claude' }, [{ provider: 'claude', windows }], NOW).title.split('\n');
+  assert.ok(lines.some(line => line.startsWith('Weekly · Fable 14%')), lines.join(' | '));
+});
 test('a plant for one account reads only that account', () => {
   const usage = [{ provider: 'claude', label: '', windows: [windowOf('5-hour', 20, 60)] }, { provider: 'claude', label: 'work', windows: [windowOf('5-hour', 90, 60)] }];
   assert.equal(plantTag({ provider: 'claude', account: '', name: 'Claude Code' }, usage, NOW).text.split('\n')[0], 'Claude Code 20%');

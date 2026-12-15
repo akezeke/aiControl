@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { agentFacts, agentLayout, fitText, shotUnder, stationName, limitGroups, visibleLimits, spendRows, wrapLines } from '../client/bridge/displays.js';
+import { agentFacts, agentLayout, fitText, shotUnder, stationName, limitGroups, limitRowsOf, visibleLimits, spendRows, wrapLines } from '../client/bridge/displays.js';
 import { SIGNALS } from '../client/bridge/palettes.js';
 
 const measure = text => [...text].length * 10;
@@ -107,6 +107,14 @@ test('a point on a display is on its screenshot only inside the picture', () => 
 test('an account is named once, with its windows under it', () => {
   const rows = [{ name: 'MAX', window: '5H' }, { name: 'MAX', window: 'W' }, { name: 'PRO', window: '5H' }];
   assert.deepEqual(limitGroups(rows).map(group => [group.name, group.rows.map(row => row.window)]), [['MAX', ['5H', 'W']], ['PRO', ['5H']]]);
+});
+test('a model\'s weekly cap is its initial beside the account\'s other limits, and the alert names its model', () => {
+  const limit = (window, extra) => ({ provider: 'claude', label: 'Max', window, usedPercent: 50, resetsAt: 9e15, near: false, full: false, ...extra });
+  const rows = limitRowsOf([limit('5-hour'), limit('Weekly', { id: 'weekly' }), limit('Weekly', { id: 'weekly:fable', scope: 'Fable', usedPercent: 100, full: true })], 0);
+  assert.deepEqual(rows.map(row => row.window), ['5H', 'W', 'F']);
+  // "WORK FABLE LIMIT REACHED · RESETS IN 4D 23H" fits the alert where "WEEKLY · FABLE" pushed the reset off it.
+  assert.deepEqual(rows.map(row => row.label), ['5-hour', 'Weekly', 'Fable']);
+  assert.deepEqual(limitGroups(rows).map(group => group.rows.length), [3]);
 });
 test('two accounts with the same name stay apart', () => {
   const rows = [{ name: 'MAX', window: '5H' }, { name: 'MAX', window: 'W' }, { name: 'MAX', window: '5H' }];

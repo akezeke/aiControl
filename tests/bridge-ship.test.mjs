@@ -7,6 +7,12 @@ import { compareSessions } from '../client/session-order.js';
 const s = (id, status, extra = {}) => ({ id, status, updatedAt: 1000, ...extra });
 const usage = (usedPercent, resetsAt = 9e15) => [{ provider: 'claude', label: 'Max', windows: [{ label: '5-hour', usedPercent, resetsAt }] }];
 
+test('a model\'s weekly cap used up stops the ship like any other limit', () => {
+  const windows = [{ label: '5-hour', usedPercent: 10, resetsAt: 9e15 }, { id: 'weekly', label: 'Weekly', usedPercent: 60, resetsAt: 9e15 }, { id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 100, resetsAt: 9e15 }];
+  const state = shipState({ sessions: [], usage: [{ provider: 'claude', label: 'Max', windows }] }, 0);
+  assert.equal(state.mode, 'limit');
+  assert.deepEqual(state.limits.map(limit => [limit.id, limit.scope]), [[undefined, undefined], ['weekly', undefined], ['weekly:fable', 'Fable']]);
+});
 test('mode priority', () => {
   assert.equal(shipState({ sessions: [] }, 0).mode, 'orbit');
   assert.equal(shipState({ sessions: [s('a', 'working')] }, 0).mode, 'warp');

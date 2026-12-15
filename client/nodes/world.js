@@ -14,7 +14,7 @@
 //      hover, select, ctx
 // world.usage: one entry per account, { id, provider, label, windows: [{ label, used 0..1, resetsAt }], spend: { spent, limit } | null }.
 import * as THREE from 'three';
-import { spendView } from '../usage-presentation.js';
+import { spendView, usageWindowView } from '../usage-presentation.js';
 
 export const RING = 15, FAN = 5.4, SUB = 2.4;
 // The first project starts off the compass points, so four projects aren't up, right, down and left.
@@ -47,7 +47,7 @@ const windowLabel = label => label === 'Weekly' ? 'week' : String(label).replace
 export const usageOf = usage => (usage || []).map(account => {
   const spend = spendView(account);
   return { id: `${account.provider}:${account.label || ''}`, provider: account.provider, label: account.name || account.provider,
-    windows: (account.windows || []).filter(w => Number.isFinite(w.usedPercent)).map(w => ({ label: windowLabel(w.label), used: Math.min(1, Math.max(0, w.usedPercent / 100)), resetsAt: w.resetsAt })),
+    windows: (account.windows || []).filter(w => Number.isFinite(w.usedPercent)).map(w => { const view = usageWindowView(w); return { label: view.slim ? view.tag : windowLabel(w.label), title: view.title, used: Math.min(1, Math.max(0, w.usedPercent / 100)), resetsAt: w.resetsAt }; }),
     spend: spend && { spent: spend.spent, limit: spend.limit } };
 });
 

@@ -859,17 +859,17 @@ body[data-look="clean"] .nodes-tip .dot { box-shadow: 0 0 0 2px var(--panel), 0 
       g.fillStyle = K.accent; g.font = mono(64, 600); g.fillText('YOU', mid, 120);
       g.fillStyle = q ? K.need : K.muted; g.font = mono(38, 600); g.fillText(q ? `${q} waiting` : 'all clear', mid, 190);
       list.forEach((a, i) => {
-        const x = (i + 1) * COL * PX + mid, y = 124, ws = a.windows.slice(0, 2);
+        const x = (i + 1) * COL * PX + mid, y = 124, ws = a.windows.slice(0, 3), three = ws.length === 3;
         g.fillStyle = K.track; g.fillRect((i + 1) * COL * PX - 1, 24, 2, cv.height - 48);
-        const rings = ws.length ? [ws[ws.length - 1], ws.length > 1 ? ws[0] : null] : [a.spend.limit ? { used: Math.min(1, a.spend.spent / a.spend.limit) } : null];
+        const rings = three ? [ws[1], ws[2], ws[0]] : ws.length ? [ws[ws.length - 1], ws.length > 1 ? ws[0] : null] : [a.spend.limit ? { used: Math.min(1, a.spend.spent / a.spend.limit) } : null];
         rings.forEach((w, k) => {
-          const r = k ? 80 : 106; g.lineWidth = 18;
+          const r = three ? 108 - 20 * k : k ? 80 : 106; g.lineWidth = three ? 14 : 18;
           g.strokeStyle = K.track; g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.stroke();
           if (w) { g.strokeStyle = fillCol(w.used); g.beginPath(); g.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.max(.005, w.used)); g.stroke(); }
         });
         const top = ws.reduce((m, w) => w.used > m.used ? w : m, ws[0] || { used: 0 });
-        g.fillStyle = K.ink; g.globalAlpha = .6; g.font = mono(22); g.fillText(ws.length ? top.label.toUpperCase() : 'SPENT', x, 82); g.globalAlpha = 1;
-        g.fillStyle = ws.length ? fillCol(top.used) : K.ink; g.font = mono(60, 600); g.fillText(ws.length ? pct(top.used) : `$${Math.round(a.spend.spent)}`, x, 146);
+        g.fillStyle = K.ink; g.globalAlpha = .6; g.font = mono(22); g.fillText(ws.length ? top.label.toUpperCase() : 'SPENT', x, three ? 90 : 82); g.globalAlpha = 1;
+        g.fillStyle = ws.length ? fillCol(top.used) : K.ink; g.font = mono(three ? 48 : 60, 600); g.fillText(ws.length ? pct(top.used) : `$${Math.round(a.spend.spent)}`, x, three ? 142 : 146);
         // Whose: the provider's mark from the lamps, and the account's own name if it has one.
         g.font = mono(38, 600); const label = fit(g, (a.label.split(' · ')[1] || a.label.replace(' Code', '')).toUpperCase(), COL * PX - 70);
         const gx = x - g.measureText(label).width / 2 - 8; g.fillText(label, x + 14, 296);

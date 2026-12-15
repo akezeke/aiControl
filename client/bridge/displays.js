@@ -148,6 +148,11 @@ export function spendRows(usage = [], now = Date.now()) {
     }];
   });
 }
+// A limit as the left column writes it: a model's weekly cap by its initial (F beside 5H and W), and by its model's name in the alert.
+export const limitRowsOf = (limits, now) => limits.map(limit => {
+  const view = usageWindowView({ id: limit.id, label: limit.window, scope: limit.scope, usedPercent: limit.usedPercent, resetsAt: limit.resetsAt }, now);
+  return { name: `${glyph(limit.provider)} ${(limit.label || limit.provider || '').toUpperCase()}`, window: (view.slim ? view.tag : view.shortLabel).toUpperCase(), percent: `${Math.round(limit.usedPercent)}%`, used: view.expired ? 0 : limit.usedPercent, left: view.resetIn.toUpperCase(), near: limit.near, full: limit.full, label: limit.scope || limit.window };
+});
 export const visibleLimits = (rows, max) => rows.length > max ? [...rows].sort((a, b) => b.used - a.used).slice(0, max) : rows;
 // Each account once, with its windows under it. A window it already has means another account of the same name.
 export function limitGroups(rows) {
@@ -298,10 +303,7 @@ export function createDisplays(room) {
       const shotFacts = id => { const shot = shots.get(id); return shot ? { key: shot.key, width: shot.bitmap.width, height: shot.bitmap.height, count: shot.count } : null; };
       const byId = new Map(sessions.map(session => [session.id, session])), main = sessions.filter(session => !session.parentId), helpers = new Map();
       for (const { parentId } of sessions) if (parentId) helpers.set(parentId, (helpers.get(parentId) || 0) + 1);
-      const limitRows = state.limits.map(limit => {
-        const view = usageWindowView({ label: limit.window, usedPercent: limit.usedPercent, resetsAt: limit.resetsAt }, now);
-        return { name: `${glyph(limit.provider)} ${(limit.label || limit.provider || '').toUpperCase()}`, window: view.shortLabel.toUpperCase(), percent: `${Math.round(limit.usedPercent)}%`, used: view.expired ? 0 : limit.usedPercent, left: view.resetIn.toUpperCase(), near: limit.near, full: limit.full, label: limit.window };
-      });
+      const limitRows = limitRowsOf(state.limits, now);
       const spend = spendRows(usage, now);
       const worst = [...limitRows].sort((a, b) => b.used - a.used), full = worst.find(row => row.full);
       // Subagents share their parent's bill, so only main sessions count.

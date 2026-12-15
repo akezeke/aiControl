@@ -27,6 +27,30 @@ test('the whiteboard writes how long until each usage window resets', () => {
   assert.ok(written.includes('resets 4d 0h'), written.join());
 });
 
+test('the whiteboard writes Week and a model\'s weekly cap by name, its bars clear of them, and three accounts of three rows fit', () => {
+  const now = Date.now(), written = [], bars = [];
+  let lowest = 0;
+  // Every letter 20 wide, so "Fable" (100) is wider than the old 66-unit label column.
+  const g = new Proxy({}, { get: (target, key) => key === 'fillText' ? (text, x, y) => { written.push(text); lowest = Math.max(lowest, y); } : key === 'strokeRect' ? x => bars.push(x) : key === 'measureText' ? text => ({ width: text.length * 20 }) : key in target ? target[key] : () => {}, set: (target, key, value) => { target[key] = value; return true; } });
+  const account = name => ({ name, provider: 'claude', windows: [{ label: '5-hour', usedPercent: 22, resetsAt: now + 60 * 60_000 }, { id: 'weekly', label: 'Weekly', usedPercent: 9, resetsAt: now + 4 * 1440 * 60_000 }, { id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 14, resetsAt: now + 4 * 1440 * 60_000 }] });
+  drawWhiteboard({ g, width: 1024, height: 512 }, [account('Claude')], [], '', now);
+  assert.ok(written.includes('Week'), written.join());
+  const at = written.indexOf('Fable');
+  assert.ok(at >= 0, written.join());
+  assert.equal(written[at + 1], '14%');
+  assert.equal(written[at + 2], '', 'Fable resets with the weekly limit, so it has no note of its own');
+  assert.ok(bars.every(x => x >= 54 + 100), `bars start at ${bars}`);
+  written.length = 0; lowest = 0;
+  drawWhiteboard({ g, width: 1024, height: 512 }, [account('A'), account('B'), account('C')], [], '', now);
+  assert.equal(written.filter(text => text === 'Fable').length, 3);
+  assert.ok(lowest <= 512 - 20, `drew at ${lowest}`);
+});
+
+test('the coffee machine runs empty when Fable\'s weekly cap is used up', () => {
+  const now = Date.now();
+  assert.deepEqual(usedUp([{ provider: 'claude', windows: [{ label: '5-hour', usedPercent: 10, resetsAt: now + 60_000 }, { id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 100, resetsAt: now + 2 * 1440 * 60_000 }] }], now).map(item => item.provider), ['claude']);
+});
+
 test('the whiteboard writes OpenCode\'s spend: its budget with a bar, or only its spend without one', () => {
   const now = Date.now(), account = budget => ({ provider: 'opencode', name: 'OpenCode', windows: [], periods: [{ id: 'today', usd: 2 }], week: { usd: 17.42 }, budget: { mode: 'weekly', ...budget, spent: 17.42, resetsAt: now + 2 * 86_400_000 } });
   const draw = budget => {
@@ -35,9 +59,9 @@ test('the whiteboard writes OpenCode\'s spend: its budget with a bar, or only it
     return { written, bars: g.strokes };
   };
   const budgeted = draw({ usd: 25 }), bare = draw({});
-  assert.deepEqual(budgeted.written.filter(text => text !== 'Usage'), ['OpenCode', 'wk', '70%', '≈$7.58 left']);
+  assert.deepEqual(budgeted.written.filter(text => text !== 'Usage'), ['OpenCode', 'Week', '70%', '≈$7.58 left']);
   assert.equal(budgeted.bars, 1);
-  assert.deepEqual(bare.written.filter(text => text !== 'Usage'), ['OpenCode', 'wk', '≈$17.42', 'this week']);
+  assert.deepEqual(bare.written.filter(text => text !== 'Usage'), ['OpenCode', 'Week', '≈$17.42', 'this week']);
   assert.equal(bare.bars, 0);
   assert.deepEqual(draw({ usd: 10 }).written.slice(-2), ['174%', 'over budget']);
 });

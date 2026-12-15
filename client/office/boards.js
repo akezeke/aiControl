@@ -41,11 +41,12 @@ function fit(g, text, width) {
 function boardRows(account, now) {
   const spend = spendView(account, now);
   if (spend) {
-    const word = spend.unit === 'month' ? 'mo' : 'wk', tone = spend.over ? 'usage-full' : spend.near ? 'usage-high' : '';
-    return [{ bare: spend.limit == null, view: { shortLabel: word, barPercent: Math.min(100, spend.usedPercent ?? 0), tone, pace: null, percentText: spend.limit ? `${Math.round(spend.usedPercent)}%` : spend.money(spend.spent) },
+    const word = spend.unit === 'month' ? 'Month' : 'Week', tone = spend.over ? 'usage-full' : spend.near ? 'usage-high' : '';
+    return [{ label: word, bare: spend.limit == null, view: { shortLabel: word, barPercent: Math.min(100, spend.usedPercent ?? 0), tone, pace: null, percentText: spend.limit ? `${Math.round(spend.usedPercent)}%` : spend.money(spend.spent) },
       note: spend.limit ? spend.over ? 'over budget' : `${spend.money(spend.left)} left` : `this ${spend.unit}` }];
   }
-  return account.windows.slice(0, 2).map(window => { const view = usageWindowView(window, now); return { view, note: view.expired ? 'reset due' : view.resetIn === '—' ? '' : `resets ${view.resetIn}` }; });
+  // The board has room to spell out the weekly limit and name a model's weekly cap, which resets with the weekly limit above it, so it has no note of its own.
+  return account.windows.slice(0, 3).map(window => { const view = usageWindowView(window, now); return { label: view.slim ? window.scope : window.label === 'Weekly' ? 'Week' : view.shortLabel, view, note: view.expired ? 'reset due' : view.slim || view.resetIn === '—' ? '' : `resets ${view.resetIn}` }; });
 }
 
 export function drawWhiteboard({ g, width: w, height: h }, usage, providers, error, now) {
@@ -66,15 +67,18 @@ export function drawWhiteboard({ g, width: w, height: h }, usage, providers, err
   });
   const accounts = (usage || []).filter(account => account.windows?.length || spendView(account, now)), space = h - 120 - offline.length * 76;
   if (!accounts.length) { g.fillStyle = INK.black; g.font = `36px ${SHARPIE}`; g.fillText('no usage data yet', 40, 160); return; }
-  // Two accounts fill the board; more (e.g. several Claude accounts) write smaller.
-  const k = Math.min(1, space / (accounts.length * 182));
+  // Two accounts fill the board; more (e.g. several Claude accounts) or more rows write smaller.
+  const rows = accounts.map(account => boardRows(account, now)), k = Math.min(1, space / rows.reduce((sum, own) => sum + 78 + 52 * own.length, 0));
+  // The bars start past the widest label, so they line up from account to account.
+  g.font = `${36 * k}px ${SHARPIE}`;
+  const x = Math.max(120, 54 + Math.max(...rows.flat().map(row => g.measureText(row.label).width)) + 16 * k), barW = w - x - 400;
   let y = 110 + 40 * k, slow = false;
   accounts.forEach((account, a) => {
     g.fillStyle = INK.black; g.font = `${46 * k}px ${SHARPIE}`; g.fillText(account.name || account.provider, 40, y);
     y += 58 * k;
-    for (const { view, note, bare } of boardRows(account, now)) {
-      const x = 120, barW = w - x - 400, filled = barW * view.barPercent / 100;
-      g.fillStyle = INK.black; g.font = `${36 * k}px ${SHARPIE}`; g.fillText(view.shortLabel, x - 66, y);
+    for (const { label, view, note, bare } of rows[a]) {
+      const filled = barW * view.barPercent / 100;
+      g.fillStyle = INK.black; g.font = `${36 * k}px ${SHARPIE}`; g.fillText(label, 54, y);
       // Bar: an outline with a hatched fill, red once it's high. OpenCode with no budget has nothing to fill, so it only writes its spend.
       const color = view.tone ? INK.red : INK.green;
       if (!bare) {

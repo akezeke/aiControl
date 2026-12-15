@@ -13,7 +13,7 @@ function limitsOf(usage, now) {
     if (!Number.isFinite(window.usedPercent)) continue;
     // An expired window is waiting for a refresh, so its old figure says nothing about now.
     const live = !usageWindowView(window, now).expired;
-    limits.push({ provider: account.provider, label: account.label || account.name, window: window.label, usedPercent: window.usedPercent, resetsAt: window.resetsAt, near: live && window.usedPercent >= NEAR, full: live && window.usedPercent >= FULL });
+    limits.push({ provider: account.provider, label: account.label || account.name, id: window.id, window: window.label, scope: window.scope, usedPercent: window.usedPercent, resetsAt: window.resetsAt, near: live && window.usedPercent >= NEAR, full: live && window.usedPercent >= FULL });
   }
   return limits;
 }
