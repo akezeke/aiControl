@@ -42,16 +42,16 @@ export function usageAccounts(accounts, { now = Date.now(), disconnected = false
     for (const window of account.windows || []) {
       const view = usageWindowView(window, now);
       const images = window.id === 'codex:images';
-      const cell = node('div', `usage-window ${view.tone}${view.expired ? ' usage-expired' : ''}${(window.scope && !images) || view.shortLabel.length > 3 ? ' usage-wide' : ''}${view.pace >= 100 && window.usedPercent < 100 ? ' usage-pace' : ''}`);
-      const label = `${window.label}${window.scope ? ` · ${window.scope}` : ''}`;
-      const shortLabel = node('span', 'usage-label', images ? null : `${view.shortLabel}${window.scope ? `·${window.scope}` : ''}`);
+      // A slim cell (a model's weekly cap) drops its reset, which matches the weekly one; the label's title carries it.
+      const cell = node('div', `usage-window ${view.tone}${view.expired ? ' usage-expired' : ''}${view.slim ? ' usage-slim' : (window.scope && !images) || view.shortLabel.length > 3 ? ' usage-wide' : ''}${view.pace >= 100 && window.usedPercent < 100 ? ' usage-pace' : ''}`);
+      const label = view.title, resetTitle = `${view.resetText}${window.resetsAt ? `\n${new Date(window.resetsAt).toLocaleString()}` : ''}`;
+      const shortLabel = node('span', 'usage-label', images ? null : view.tag);
       if (images) shortLabel.append(imageIcon());
-      shortLabel.title = label;
+      shortLabel.title = view.slim ? `${label}\n${resetTitle}` : label;
       const meter = node('progress', 'usage-meter'); meter.max = 100; meter.value = view.barPercent;
-      meter.setAttribute('aria-label', `${account.name}, ${label}: ${view.percentText} used${stale || view.expired ? ', last known' : ''}`);
-      const reset = node('span', 'usage-reset', view.resetShortText);
-      reset.setAttribute('aria-label', view.resetText);
-      reset.title = `${view.resetText}${window.resetsAt ? `\n${new Date(window.resetsAt).toLocaleString()}` : ''}`;
+      meter.setAttribute('aria-label', `${account.name}, ${label}: ${view.percentText} used${stale || view.expired ? ', last known' : ''}${view.slim ? `, ${view.resetText}` : ''}`);
+      const reset = view.slim ? null : node('span', 'usage-reset', view.resetShortText);
+      if (reset) { reset.setAttribute('aria-label', view.resetText); reset.title = resetTitle; }
       const percent = node('strong', 'usage-percent', view.percentText); percent.title = view.paceText;
       // The dungeon HUD uses liquid globes on desktop and phones. Keep the native
       // progress element as its accessible equivalent and the full usage elsewhere.
@@ -60,7 +60,7 @@ export function usageAccounts(accounts, { now = Date.now(), disconnected = false
       orb.style.setProperty('--remaining', String(remaining / 100));
       orb.title = `${account.name}, ${label}: ${view.percentText} used · ${Math.round(remaining)}% left${stale || view.expired ? ' (last known)' : ''}`;
       orb.append(node('i', 'orb-liquid'), node('strong', 'orb-value', `${Math.round(remaining)}%`), node('span', 'orb-caption', 'left'));
-      cell.append(shortLabel, meter, percent, orb, reset); windows.append(cell);
+      cell.append(shortLabel, meter, percent, orb, ...reset ? [reset] : []); windows.append(cell);
     }
     if (!windows.children.length) {
       const status = node('span', 'usage-note', account.status === 'loading' ? 'Loading…' : 'Unavailable');

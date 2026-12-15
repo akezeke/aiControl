@@ -209,6 +209,15 @@ test('usage presentation labels expired data without inventing a reset or hiding
   assert.equal(usageUpdatedText({ updatedAt: null, status: 'unavailable' }, now), 'Unavailable');
 });
 
+test('a model cap gets a one-letter tag, a named title and a slim cell; other windows keep their labels', () => {
+  const fable = usageWindowView({ id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 14, resetsAt: now + 4 * 86_400_000 }, now);
+  assert.deepEqual([fable.tag, fable.title, fable.slim], ['F', 'Weekly · Fable', true]);
+  const hours = usageWindowView(window, now);
+  assert.deepEqual([hours.tag, hours.title, hours.slim], ['5h', '5-hour', false]);
+  const sonnet = usageWindowView({ ...window, id: 'seven_day_sonnet', label: 'Weekly', scope: 'Sonnet' }, now);
+  assert.deepEqual([sonnet.tag, sonnet.title, sonnet.slim], ['w·Sonnet', 'Weekly · Sonnet', false]);
+});
+
 test('usage pace projects the current rate to the reset, once the window is under way', () => {
   const now = Date.parse('2026-10-28T12:00:00Z'), hour = 3_600_000;
   assert.equal(usageWindowView({ label: '5-hour', usedPercent: 40, resetsAt: now + 3 * hour }, now).pace, 100);

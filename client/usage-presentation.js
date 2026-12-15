@@ -24,7 +24,13 @@ export function usageWindowView(window, now = Date.now()) {
     resetShortText = `${Math.floor(minutes / 1440)}d${hours ? ` ${hours}h` : ''}`;
   }
   const shortLabel = window.label === 'Weekly' ? 'w' : window.label.replace(/-(hour|day|minute)$/, (_, unit) => ({ hour: 'h', day: 'd', minute: 'm' })[unit]);
-  return { shortLabel, pace, paceText: pace == null ? '' : `On pace for ${pace}% by reset`, percentText: `${Number(used.toFixed(1))}%`, barPercent: Math.min(100, Math.max(0, used)), tone: used >= 100 ? 'usage-full' : used >= 80 ? 'usage-high' : '', expired, resetText, resetIn, resetShortText };
+  // A per-model weekly cap (Fable's) shows as its model's initial in a slim
+  // gauge; its full name and reset live in the title, since it resets with
+  // the weekly limit.
+  const slim = typeof window.id === 'string' && window.id.startsWith('weekly:') && !!window.scope;
+  const tag = slim ? window.scope[0].toUpperCase() : `${shortLabel}${window.scope ? `·${window.scope}` : ''}`;
+  const title = `${window.label}${window.scope ? ` · ${window.scope}` : ''}`;
+  return { shortLabel, tag, title, slim, pace, paceText: pace == null ? '' : `On pace for ${pace}% by reset`, percentText: `${Number(used.toFixed(1))}%`, barPercent: Math.min(100, Math.max(0, used)), tone: used >= 100 ? 'usage-full' : used >= 80 ? 'usage-high' : '', expired, resetText, resetIn, resetShortText };
 }
 
 export function usageUpdatedText(account, now = Date.now(), stale = false) {

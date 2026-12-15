@@ -33,7 +33,7 @@ export function usageSummary(accounts, { now = Date.now(), disconnected = false 
       for (const window of account.windows || []) {
         if (!Number.isFinite(window.usedPercent)) continue;
         const view = usageWindowView(window, now);
-        metrics.push({ label: imagesWindow(window) ? window.scope : `${view.shortLabel}${window.scope ? `·${window.scope}` : ''}`, icon: imagesWindow(window), value: view.percentText, tone: view.tone });
+        metrics.push({ label: imagesWindow(window) ? window.scope : view.tag, name: view.title, icon: imagesWindow(window), value: view.percentText, tone: view.tone, ...(view.slim ? { title: `${view.title} ${view.percentText} · ${view.resetText}` } : {}) });
         if (view.expired && !states.includes('Reset due')) states.push('Reset due');
       }
       for (const period of account.periods || []) {
@@ -80,12 +80,13 @@ export function renderUsageSummary(container, accounts, options, renderDetails) 
       const value = node('span', `usage-summary-metric ${metric.tone}`);
       const period = node('span', 'usage-summary-period', metric.icon ? null : metric.label);
       if (metric.icon) { period.append(imageIcon()); period.title = metric.label; }
+      if (metric.title) period.title = metric.title;
       value.append(period, node('strong', '', metric.value)); item.append(value);
     }
     for (const status of view.states) item.append(node('span', 'usage-summary-state', status));
     return item;
   });
   state.summary.replaceChildren(...items);
-  state.summary.setAttribute('aria-label', `Usage and spending: ${summaries.map(view => [view.label, ...view.metrics.map(metric => `${metric.label} ${metric.value}`), ...view.states].join(', ')).join('; ')}`);
+  state.summary.setAttribute('aria-label', `Usage and spending: ${summaries.map(view => [view.label, ...view.metrics.map(metric => `${metric.name || metric.label} ${metric.value}`), ...view.states].join(', ')).join('; ')}`);
   state.refreshDetails();
 }

@@ -13,6 +13,22 @@ test('usage summary keeps account labels and both limits, including a real zero'
   assert.deepEqual(view.states, []);
 });
 
+test('a model cap shows as a one-letter metric named in full in its tooltip and aria-label', t => {
+  const fable = { id: 'weekly:fable', label: 'Weekly', scope: 'Fable', usedPercent: 14, resetsAt: now + 4 * 86_400_000 };
+  const [view] = usageSummary([{ ...account, windows: [...account.windows, fable] }], { now });
+  assert.deepEqual(view.metrics.map(({ label, value }) => [label, value]), [['5h', '37%'], ['w', '82%'], ['F', '14%']]);
+  assert.match(view.metrics[2].title, /Weekly · Fable/); assert.match(view.metrics[2].title, /Resets in/);
+  assert.equal(view.metrics[0].title, undefined);
+  const [due] = usageSummary([{ ...account, windows: [...account.windows, { ...fable, resetsAt: now - 1 }] }], { now });
+  assert.ok(due.states.includes('Reset due'));
+  const document = dom(t), container = document.createElement('section');
+  renderUsageSummary(container, [{ ...account, windows: [...account.windows, fable] }], { now, storage: {} }, () => document.createElement('div'));
+  const summary = container.children[0].children[0];
+  assert.match(summary.attributes['aria-label'], /Weekly · Fable 14%/);
+  const period = summary.children[0].children[3].children[0];
+  assert.equal(period.textContent, 'F'); assert.match(period.title, /Weekly · Fable 14%/);
+});
+
 test('missing limits and missing spend never become zero usage', () => {
   assert.match(usageSummary(undefined, { now })[0].states.join(' '), /unavailable/i);
   assert.match(usageSummary([], { now })[0].states.join(' '), /unavailable/i);
