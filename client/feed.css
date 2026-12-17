@@ -56,3 +56,8 @@
   :root .chat-header .panel-heading-actions > .feed-toggle.quiet-button { width: 36px; padding: 0; }
   .feed-toggle > span:not(.icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }
+
+/* Requests waiting in the feed's sessions, under the timeline; the timeline keeps at least 40% of the panel. */
+.feed-requests { max-height: 60%; }
+.feed-request + .feed-request { margin-top: 12px; }
+.feed-request > .feed-head { width: fit-content; margin-bottom: 6px; }

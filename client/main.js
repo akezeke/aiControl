@@ -1346,7 +1346,8 @@ function renderFeed() {
     header.append(head, title);
     const now = el('nav', 'feed-now'); now.setAttribute('aria-label', 'Busy and waiting');
     const recent = el('section', 'recent-messages'); recent.id = 'recent-messages';
-    panel.append(header, now, recent);
+    const requests = el('div', 'chat-requests feed-requests'); requests.setAttribute('aria-label', 'Pending questions and permissions');
+    panel.append(header, now, recent, requests);
     back.focus({ preventScroll: true });
   }
   syncFeedFilters(panel.querySelector('.wf-feed-filters'));
@@ -1356,7 +1357,27 @@ function renderFeed() {
   now.hidden = !busy.length;
   for (const item of now.children) item.title = `${item.dataset.label} · ${stateAge(sessions.find(s => s.id === item.dataset.key))}`;
   renderFeedTimeline(panel.querySelector('#recent-messages'), feedGroups(sessions, feedPrefs.kind && feedPrefs.kind !== 'all' ? () => [] : feedShots, feedPrefs));
+  renderFeedRequests(panel.querySelector('.feed-requests'), sessions);
   dressTheme();
+}
+// Permissions and questions from the feed's sessions (subagents too, hidden or not), answered here; pinned under the timeline until answered.
+function renderFeedRequests(region, sessions) {
+  const nodes = sessions.filter(session => session.requests?.length).map(session => {
+    const node = [...region.children].find(child => child.dataset.sessionId === session.id) || el('div', 'feed-request');
+    // Rebuilt only when a request changes, so a half-typed answer or reason survives the feed's refreshes.
+    const signature = JSON.stringify([session.title, session.project, session.provider, session.requests.map(({ sending, ...request }) => request), !!state.error]);
+    if (node.dataset.signature !== signature) {
+      node.dataset.sessionId = session.id; node.dataset.signature = signature;
+      const head = el('button', 'feed-head'); head.type = 'button'; head.onclick = () => openPanel(session.id); head.title = `Open ${session.title}`;
+      const mark = el('span', `agent-mark ${session.provider}`); mark.append(providerIcon(session.provider));
+      head.append(mark, el('strong', 'feed-name', session.title), el('span', 'feed-project', session.project), icon('arrow'));
+      const boxes = el('div'); renderSessionRequests(boxes, session); node.replaceChildren(head, boxes);
+    }
+    return node;
+  });
+  for (const node of [...region.children]) if (!nodes.includes(node)) node.remove();
+  nodes.forEach((node, index) => { if (region.children[index] !== node) region.insertBefore(node, region.children[index] || null); });
+  region.hidden = !nodes.length;
 }
 function syncFeedFilters(region) {
   const sessions = state.snapshot.sessions;
