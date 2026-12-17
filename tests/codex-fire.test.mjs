@@ -6,7 +6,8 @@ import { RequestStore } from '../server/requests.mjs';
 
 function fixture() {
   const threads = ['root', 'child', 'other'].map(id => ({ id, parentThreadId: id === 'child' ? 'root' : null, status: { type: 'idle' }, updatedAt: (Date.now() - 10000) / 1000 }));
-  const calls = [], forgotten = [], adapter = { sessions: new Map(), sendingMessages: new Set(), startingQueue: new Set(), store: { list: () => [] }, requireMessaging: () => {}, forgetArchived: id => forgotten.push(id), rpc: async (method, params) => {
+  // No tmux server by default: Fire must not depend on one.
+  const calls = [], forgotten = [], adapter = { tmux: async () => { throw new Error('no server running'); }, sessions: new Map(), sendingMessages: new Set(), startingQueue: new Set(), store: { list: () => [] }, requireMessaging: () => {}, forgetArchived: id => forgotten.push(id), rpc: async (method, params) => {
     calls.push({ method, params });
     if (method === 'thread/loaded/list') return { data: threads.map(thread => thread.id) };
     if (method === 'thread/read') return { thread: threads.find(thread => thread.id === params.threadId) };
@@ -83,4 +84,20 @@ test('Codex fire refuses busy children, fresh activity, queued work, running com
     assert.deepEqual(forgotten, []); assert.equal(calls.some(call => call.method === 'thread/archive'), problem === 'failArchive');
     assert.equal(adapter.sendingMessages.size, problem === 'sending' ? 1 : 0);
   }
+});
+
+test('Codex fire quits the terminal that shows the archive, and no other', async () => {
+  const { adapter } = fixture(), keys = [], banner = 'This thread was archived\n  Press U to unarchive this thread and continue here.\n';
+  let archived = false;
+  // %1 was archived earlier and left open, %3 is Claude quoting the banner, %4 is another live Codex.
+  const screens = { '%1': () => banner, '%2': () => archived ? banner : '› ', '%3': () => banner, '%4': () => '› ' };
+  adapter.tmux = async args => {
+    if (args[0] === 'list-panes') return '%1\tcodex\n%2\tcodex\n%3\tclaude\n%4\tcodex\n';
+    if (args[0] === 'capture-pane') return screens[args.at(-1)]();
+    if (args[0] === 'send-keys') { keys.push(args.slice(2)); return ''; }
+  };
+  const rpc = adapter.rpc; adapter.rpc = async (method, params) => { if (method === 'thread/archive') archived = true; return rpc(method, params); };
+  assert.deepEqual(await fireCodex(adapter, 'root'), { ok: true, archived: true });
+  for (let i = 0; i < 100 && !keys.length; i++) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.deepEqual(keys, [['%2', 'q']]);
 });

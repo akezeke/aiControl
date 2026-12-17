@@ -1,5 +1,19 @@
 import { fail } from './requests.mjs';
 
+// A Codex terminal outlives its archived thread, showing "Press U to unarchive" until someone presses q. Codex doesn't say
+// which terminal holds which thread, so ours is the Codex pane that shows that only after this archive.
+const archivedPanes = async tmux => {
+  const panes = (await tmux(['list-panes', '-a', '-F', '#{pane_id}\t#{pane_current_command}'])).split('\n').map(line => line.split('\t')).filter(([, command]) => command === 'codex').map(([id]) => id);
+  const shown = await Promise.all(panes.map(id => tmux(['capture-pane', '-p', '-J', '-t', id]).then(screen => screen.includes('Press U to unarchive this thread'), () => false)));
+  return panes.filter((_, index) => shown[index]);
+};
+async function quitTerminal(tmux, before, pollMs = 250, ms = 5000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise(resolve => setTimeout(resolve, pollMs))) {
+    const ours = (await archivedPanes(tmux)).filter(id => !before.includes(id));
+    if (ours.length) { await Promise.all(ours.map(id => tmux(['send-keys', '-t', id, 'q']))); return; }
+  }
+}
+
 // Archive shuts down just this thread tree, preserving resumable history. Never signal the shared daemon.
 export async function fireCodex(adapter, threadId, options = {}) {
   adapter.requireMessaging(threadId);
@@ -40,8 +54,11 @@ export async function fireCodex(adapter, threadId, options = {}) {
       if ((terminals.data.length || terminals.nextCursor) && options?.force !== true) throw Object.assign(fail('Codex still lists a background command. Stop it first.', 409), { code: 'force_available' });
     }
     for (const id of ids) quiet((await adapter.rpc('thread/read', { threadId: id, includeTurns: false })).thread);
+    const before = await archivedPanes(adapter.tmux).catch(() => null);
     await adapter.rpc('thread/archive', { threadId });
     for (const id of ids) adapter.forgetArchived(id);
+    // Not awaited: Fire is done once archived. Outside tmux there's no terminal to close.
+    if (before) quitTerminal(adapter.tmux, before).catch(() => {});
     return { ok: true, archived: true };
   } finally { for (const id of locked) adapter.sendingMessages.delete(id); }
 }

@@ -7,6 +7,7 @@ import { UsagePoller, CodexImageCount, codexUsageWindows, codexImageLimit } from
 import { itemDocuments, readableDocuments, readDocument } from './documents.mjs';
 import { CodexImages } from './codex-images.mjs';
 import { fireCodex } from './codex-fire.mjs';
+import { runTmux } from './claude-messaging.mjs';
 import { uploadedImages, uploadDigest } from './uploads.mjs';
 
 export const codexSocketPath = () => join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'app-server-control', 'app-server-control.sock');
@@ -96,6 +97,7 @@ export class CodexAdapter {
   startingQueue = new Set();
   queueAttempts = new Set();
   sendingMessages = new Set();
+  tmux = runTmux;
   changingReviewer = new Set();
   connected = false;
   detail = 'Connecting to the local Codex app-server…';
