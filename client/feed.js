@@ -4,11 +4,12 @@ import { compareSessions } from './session-order.js';
 // items from one session share a group; tool calls in a row fold into one run, screenshots from one side into one strip.
 export const feedLimit = 160;
 export function feedGroups(sessions, imagesFor, { subagents = true, tools = true, limit = feedLimit } = {}) {
-  const items = [];
-  for (const session of sessions) {
-    if (session.parentId && !subagents) continue;
+  const items = [], shown = sessions.filter(session => subagents || !session.parentId), images = new Map(shown.map(session => [session, imagesFor(session) || []]));
+  // A Claude parent's list repeats its subagents' images (id `agent.own`); one its subagent shows here is left to the subagent.
+  const fromSubagents = new Set(shown.filter(session => session.parentId).flatMap(session => images.get(session).map(image => image.id)));
+  for (const session of shown) {
     for (const message of session.messages || []) if (message.timestamp && (tools || !message.tool)) items.push({ session, message, at: message.timestamp });
-    for (const image of imagesFor(session) || []) if (image.at) items.push({ session, image, at: image.at });
+    for (const image of images.get(session)) if (image.at && !(image.agent && fromSubagents.has(image.id.slice(image.id.indexOf('.') + 1)))) items.push({ session, image, at: image.at });
   }
   // Stable, so a session's own order holds for equal times.
   items.sort((a, b) => a.at - b.at);

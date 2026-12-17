@@ -23,6 +23,13 @@ test('subagents and tool calls can be hidden, and only the newest items are kept
   assert.deepEqual(shape(feedGroups([main, child], () => [], { limit: 2 })), [['m', ['m2']], ['c', ['c1']]]);
 });
 
+test("a subagent's image shows once, on the subagent, unless subagents are hidden", () => {
+  const main = { id: 'm', messages: [] }, child = { id: 'c', parentId: 'm', messages: [] };
+  const images = { m: [{ id: 'own:0', at: 1 }, { id: 'x.u:0', at: 2, agent: 'Fix' }, { id: 'y.v:0', at: 3, agent: 'Other' }], c: [{ id: 'u:0', at: 2 }] };
+  assert.deepEqual(shape(feedGroups([main, child], session => images[session.id])), [['m', [['own:0']]], ['c', [['u:0']]], ['m', [['y.v:0']]]]);
+  assert.deepEqual(shape(feedGroups([main, child], session => images[session.id], { subagents: false })), [['m', [['own:0', 'x.u:0', 'y.v:0']]]]);
+});
+
 test('the top strip lists waiting, then working, then unseen finished sessions', () => {
   const sessions = [{ id: 'idle', status: 'idle' }, { id: 'done', status: 'idle' }, { id: 'work', status: 'working' }, { id: 'ask', status: 'question' }, { id: 'sub', status: 'working', parentId: 'work' }];
   assert.deepEqual(feedNow(sessions, { unread: session => session.id === 'done' }).map(s => s.id), ['ask', 'sub', 'work', 'done']);
